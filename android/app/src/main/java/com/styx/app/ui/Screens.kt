@@ -94,6 +94,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -105,6 +108,10 @@ import androidx.compose.ui.unit.dp
 import com.styx.app.core.Deploy
 import com.styx.app.core.CfAccount
 import com.styx.app.model.ConnPhase
+import com.styx.app.model.ConnStepState
+import com.styx.app.model.ScanMode
+import com.styx.app.model.ScanResult
+import com.styx.app.core.Scanners
 import com.styx.app.model.Deployment
 import com.styx.app.model.Method
 import com.styx.app.model.ScanKind
@@ -162,6 +169,7 @@ private fun methodIcon(method: Method): ImageVector = when (method) {
     Method.WARP_WG -> Icons.Outlined.Wifi
     Method.WARP_MASQUE -> Icons.Outlined.Language
     Method.PSIPHON_WARP -> Icons.Outlined.Security
+    Method.PSIPHON_MASQUE -> Icons.Outlined.Security
 }
 
 private fun methodInfo(method: Method): String = when (method) {
@@ -184,33 +192,52 @@ private fun methodInfo(method: Method): String = when (method) {
     Method.PSIPHON_WARP ->
         "Psiphon runs on top of the WARP WireGuard tunnel. WARP carries the " +
             "Psiphon connection, which then provides the exit."
+    Method.PSIPHON_MASQUE ->
+        "Psiphon runs on top of the WARP MASQUE tunnel, using the scanned " +
+            "endpoint IP and SNI pair. MASQUE carries the Psiphon connection, " +
+            "which then provides the exit. If HTTP/3 fails, Styx retries over " +
+            "HTTP/2 and remembers the winner for this network."
 }
 
 private fun scanKindTitle(kind: ScanKind): String = when (kind) {
     ScanKind.CLEAN_IP -> "Clean IP scanner"
     ScanKind.WARP_ENDPOINT -> "WARP endpoint scanner"
+    ScanKind.MASQUE_IP -> "MASQUE IP scanner"
     ScanKind.MASQUE_SNI -> "MASQUE SNI scanner"
+    ScanKind.MASQUE_PAIR -> "MASQUE IP + SNI scanner"
 }
 
 private fun scanKindSubtitle(kind: ScanKind): String = when (kind) {
     ScanKind.CLEAN_IP -> "Cloudflare IPs that answer for your worker"
     ScanKind.WARP_ENDPOINT -> "Reachable WARP WireGuard endpoints"
+    ScanKind.MASQUE_IP -> "WARP endpoint IPs answering QUIC/H3 or TLS/H2"
     ScanKind.MASQUE_SNI -> "SNI hostnames that pass to the MASQUE endpoint"
+    ScanKind.MASQUE_PAIR -> "Endpoint IP and SNI scanned together, best pair applied"
 }
 
 private fun scanKindInfo(kind: ScanKind): String = when (kind) {
     ScanKind.CLEAN_IP ->
-        "Probes candidate Cloudflare IPs with your worker hostname in the TLS SNI " +
-            "and keeps the ones that answer fastest. Tap a result to apply it; the " +
-            "next connect uses it directly instead of scanning again."
+        "Staged probe: repeat TCP connects (latency, jitter, loss), TLS with " +
+            "your worker hostname in the SNI, then a Cloudflare trace check for " +
+            "the colo. Quick samples Cloudflare ranges, Custom takes your " +
+            "ranges/ports, Test list probes pasted or imported IPs, and PoP " +
+            "discovery reports reachable colos. If ranges are blocked, IPs from " +
+            "Cloudflare-fronted domains are tried as a fallback."
     ScanKind.WARP_ENDPOINT ->
         "Probes candidate WARP endpoint addresses and keeps the fastest reachable " +
             "ones. Tap a result to apply it; the next connect uses it directly " +
             "instead of scanning again."
+    ScanKind.MASQUE_IP ->
+        "Probes WARP range IPs for QUIC/H3 and TLS/H2 answers. Tap a result to " +
+            "apply it as the MASQUE endpoint."
     ScanKind.MASQUE_SNI ->
-        "Probes candidate SNI hostnames against the MASQUE endpoint and keeps the " +
-            "ones that pass fastest. Tap a result to apply it; the next connect " +
-            "uses it directly instead of scanning again."
+        "Probes candidate SNI hostnames against the MASQUE endpoint with TLS " +
+            "ALPN h2 and an HTTP/2 SETTINGS check. Tap a result to apply it."
+    ScanKind.MASQUE_PAIR ->
+        "Scans MASQUE endpoint IPs first, then SNI hostnames against the best " +
+            "IP (TLS ALPN h2 + HTTP/2 SETTINGS), and ranks IP+SNI pairs. Tap a " +
+            "pair to apply both; Slow? rescans the pair. Custom SNIs can be " +
+            "added in Tools."
 }
 
 @Composable
@@ -572,6 +599,82 @@ fun DashboardScreen(controller: AppController) {
                 Text("Rescan and connect")
             }
         }
+        if (conn.steps.isNotEmpty()) {
+            SectionHeader("Connection steps")
+            GroupCard {
+                conn.steps.forEachIndexed { index, step ->
+                    if (index > 0) InsetDivider(startIndent = 20)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when (step.state) {
+                                        ConnStepState.DONE -> Color(0xFF30D158)
+                                        ConnStepState.FAILED -> MaterialTheme.colorScheme.error
+                                        ConnStepState.RUNNING -> Color(0xFFFF9F0A)
+                                        ConnStepState.PENDING ->
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (step.state == ConnStepState.DONE) {
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            } else if (step.state == ConnStepState.RUNNING) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(step.label, style = MaterialTheme.typography.bodyLarge)
+                            if (step.detail.isNotBlank()) {
+                                Text(
+                                    step.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (connected) {
+            val speedTesting by controller.speedTesting.collectAsState()
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { controller.speedTest() },
+                enabled = !speedTesting,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = CircleShape,
+            ) {
+                if (speedTesting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Testing download speed…")
+                } else {
+                    Icon(Icons.Outlined.Speed, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Speed test through this config")
+                }
+            }
+        }
         val usage by controller.usage.collectAsState()
         val usageLoading by controller.usageLoading.collectAsState()
         LaunchedEffect(Unit) { controller.refreshUsage() }
@@ -607,10 +710,10 @@ fun DashboardScreen(controller: AppController) {
             if (method == Method.WARP_WG || method == Method.PSIPHON_WARP) {
                 ParamRow("WARP endpoint", good?.warpEndpoint)
             }
-            if (method == Method.WARP_MASQUE) {
-                ParamRow("MASQUE SNI", good?.masqueSni)
+            if (method.isMasque) {
+                ParamRow("MASQUE IP", good?.warpEndpoint)
                 InsetDivider()
-                ParamRow("WARP endpoint", good?.warpEndpoint)
+                ParamRow("MASQUE SNI", good?.masqueSni)
             }
             InsetDivider()
             RowItem(
@@ -711,8 +814,30 @@ fun MethodsScreen(controller: AppController) {
     val appliedValue = when (kind) {
         ScanKind.CLEAN_IP -> good?.cleanIp
         ScanKind.WARP_ENDPOINT -> good?.warpEndpoint
+        ScanKind.MASQUE_IP -> good?.warpEndpoint
         ScanKind.MASQUE_SNI -> good?.masqueSni
+        ScanKind.MASQUE_PAIR ->
+            if (!good?.warpEndpoint.isNullOrBlank() && !good?.masqueSni.isNullOrBlank()) {
+                "${good!!.warpEndpoint}|${good.masqueSni}"
+            } else {
+                null
+            }
     }
+    var onlyWorking by remember(kind) { mutableStateOf(false) }
+    var sortBySpeed by remember(kind) { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val shownResults = results
+        .filter { !onlyWorking || it.ok }
+        .let { list ->
+            if (sortBySpeed) {
+                list.sortedWith(
+                    compareByDescending<ScanResult> { it.speedKbps }
+                        .thenBy { if (it.ok) it.ms else Long.MAX_VALUE },
+                )
+            } else {
+                list
+            }
+        }
 
     Column(
         modifier = Modifier
@@ -795,6 +920,19 @@ fun MethodsScreen(controller: AppController) {
         SectionHeader("Scanner")
         GroupCard(title = scanKindTitle(kind), infoText = scanKindInfo(kind)) {
             RowItem(title = scanKindSubtitle(kind), icon = Icons.Outlined.Search) {}
+            if (kind == ScanKind.CLEAN_IP) {
+                CleanIpScanControls(controller)
+            }
+            if (kind == ScanKind.MASQUE_PAIR) {
+                val mtu by controller.masqueMtu.collectAsState()
+                if (mtu > 0) {
+                    RowItem(
+                        title = "Path MTU hint",
+                        subtitle = "$mtu bytes answered QUIC on the best IP",
+                        icon = Icons.Outlined.Speed,
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -818,6 +956,14 @@ fun MethodsScreen(controller: AppController) {
                         Text("Scan")
                     }
                 }
+                if (scanning == kind) {
+                    OutlinedButton(
+                        onClick = { controller.cancelScan() },
+                        shape = CircleShape,
+                    ) {
+                        Text("Cancel")
+                    }
+                }
                 OutlinedButton(
                     onClick = { controller.clearScan(kind) },
                     enabled = results.isNotEmpty() && scanning == null,
@@ -827,51 +973,78 @@ fun MethodsScreen(controller: AppController) {
                 }
             }
             ScanProgress(controller, kind)
-            if (results.isEmpty()) {
+            if (results.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChipLike("Working only", onlyWorking) { onlyWorking = !onlyWorking }
+                    FilterChipLike("By speed", sortBySpeed) { sortBySpeed = !sortBySpeed }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = {
+                            results.firstOrNull { it.ok }?.let { controller.applyScanResult(it) }
+                        },
+                        enabled = results.any { it.ok },
+                    ) { Text("Apply best") }
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(controller.exportScan(kind)))
+                            controller.showMessage("Results copied")
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.ContentCopy,
+                            contentDescription = "Copy all results",
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                val colos = Scanners.groupByColo(results)
+                if (colos.isNotEmpty()) {
+                    Text(
+                        text = "Reachable colos: " +
+                            colos.joinToString("  ") { "${it.first} ${it.second}ms" },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    )
+                }
+            }
+            if (shownResults.isEmpty()) {
                 if (scanning != kind) {
-                    EmptyState("No results yet. Run a scan.", Icons.Outlined.Search)
+                    EmptyState(
+                        if (results.isEmpty()) "No results yet. Run a scan."
+                        else "No working results. Turn off the filter.",
+                        Icons.Outlined.Search,
+                    )
                 }
             } else {
-                results.forEachIndexed { index, result ->
-                    if (index > 0) InsetDivider(startIndent = 20)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = result.ok) {
-                                controller.applyScanResult(result)
-                            }
-                            .padding(horizontal = 20.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = result.value,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (result.detail.isNotBlank()) {
-                                Text(
-                                    text = result.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (result.value == appliedValue && result.ok) {
-                            Icon(
-                                Icons.Outlined.Check,
-                                contentDescription = "Applied",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        PingTag(result.ms)
-                    }
+                ScanResultRows(controller, shownResults, appliedValue)
+            }
+            if (kind == ScanKind.MASQUE_PAIR) {
+                val ipResults = scanResults[ScanKind.MASQUE_IP].orEmpty()
+                val sniResults = scanResults[ScanKind.MASQUE_SNI].orEmpty()
+                if (ipResults.isNotEmpty()) {
+                    InsetDivider(startIndent = 20)
+                    Text(
+                        "Endpoint IPs",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                    ScanResultRows(controller, ipResults.take(10), good?.warpEndpoint)
+                }
+                if (sniResults.isNotEmpty()) {
+                    InsetDivider(startIndent = 20)
+                    Text(
+                        "SNI hostnames",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                    ScanResultRows(controller, sniResults.take(10), good?.masqueSni)
                 }
             }
         }
@@ -882,6 +1055,280 @@ fun MethodsScreen(controller: AppController) {
         MethodInfoSheet(method = m, onDismiss = { infoMethod = null })
     }
 }
+
+
+@Composable
+private fun FilterChipLike(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable { onClick() },
+        shape = CircleShape,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+        )
+    }
+}
+
+@Composable
+private fun ScanResultRows(
+    controller: AppController,
+    results: List<ScanResult>,
+    appliedValue: String?,
+) {
+    val clipboard = LocalClipboardManager.current
+    results.forEachIndexed { index, result ->
+        if (index > 0) InsetDivider(startIndent = 20)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = result.ok) { controller.applyScanResult(result) }
+                .padding(start = 20.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = result.value.replace("|", " + "),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (result.colo.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Text(
+                                result.colo,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+                val metrics = buildList {
+                    if (result.jitterMs >= 0) add("jitter ${result.jitterMs}ms")
+                    if (result.lossPct >= 0) add("loss ${result.lossPct}%")
+                    if (result.speedKbps > 0) {
+                        add(
+                            if (result.speedKbps >= 1000) {
+                                String.format(Locale.US, "%.1f Mbps", result.speedKbps / 1000.0)
+                            } else {
+                                "${result.speedKbps} kbps"
+                            },
+                        )
+                    }
+                }.joinToString(" · ")
+                if (metrics.isNotBlank()) {
+                    Text(
+                        text = metrics,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                if (result.detail.isNotBlank()) {
+                    Text(
+                        text = result.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (result.value == appliedValue && result.ok) {
+                Icon(
+                    Icons.Outlined.Check,
+                    contentDescription = "Applied",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            IconButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(result.value.replace("|", " ")))
+                    controller.showMessage("Copied ${result.value.replace("|", " + ")}")
+                },
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    Icons.Outlined.ContentCopy,
+                    contentDescription = "Copy result",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            PingTag(result.ms)
+            Spacer(Modifier.width(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CleanIpScanControls(controller: AppController) {
+    val settings by controller.settings.collectAsState()
+    val mode = ScanMode.fromId(settings.scanMode)
+    val context = LocalContext.current
+    var portsDraft by remember(settings.scanPorts) { mutableStateOf(settings.scanPorts) }
+    var rangesDraft by remember(settings.scanRanges) { mutableStateOf(settings.scanRanges) }
+    var testDraft by remember(settings.testList) { mutableStateOf(settings.testList) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val ips = Scanners.parseTestList(text)
+                if (ips.isEmpty()) {
+                    controller.showMessage("No IPs found in that file")
+                } else {
+                    testDraft = ips.joinToString("\n")
+                    controller.updateSettings { it.copy(testList = testDraft) }
+                    controller.showMessage("Imported ${ips.size} IPs")
+                }
+            } catch (e: Exception) {
+                controller.showMessage("Import failed: ${e.message ?: "unreadable file"}")
+            }
+        }
+    }
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            ScanMode.entries.forEachIndexed { index, m ->
+                SegmentedButton(
+                    selected = mode == m,
+                    onClick = { controller.updateSettings { it.copy(scanMode = m.id) } },
+                    shape = SegmentedButtonDefaults.itemShape(index, ScanMode.entries.size),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.primary,
+                        activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        activeBorderColor = Color.Transparent,
+                        inactiveBorderColor = Color.Transparent,
+                    ),
+                ) {
+                    Text(m.title, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        when (mode) {
+            ScanMode.QUICK -> Text(
+                "Random Cloudflare ranges, staged TCP/TLS/trace probe.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            ScanMode.POP -> Text(
+                "Wider sample across ranges; reachable colos are listed above the results.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            ScanMode.CUSTOM -> {
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = portsDraft,
+                    onValueChange = { portsDraft = it },
+                    label = { Text("Ports") },
+                    placeholder = { Text("443, 8443") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = SquircleShape(16.dp),
+                    colors = scanFieldColors(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = rangesDraft,
+                    onValueChange = { rangesDraft = it },
+                    label = { Text("CIDR ranges") },
+                    placeholder = { Text("Blank = built-in Cloudflare ranges") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = SquircleShape(16.dp),
+                    colors = scanFieldColors(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilledTonalButton(
+                        onClick = {
+                            controller.updateSettings {
+                                it.copy(scanPorts = portsDraft, scanRanges = rangesDraft)
+                            }
+                            controller.showMessage("Custom scan settings saved")
+                        },
+                        shape = CircleShape,
+                    ) { Text("Save") }
+                    TextButton(
+                        onClick = { rangesDraft = Scanners.cloudflareRangesText() },
+                    ) { Text("Fill Cloudflare ranges") }
+                }
+            }
+            ScanMode.TEST_LIST -> {
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = testDraft,
+                    onValueChange = { testDraft = it },
+                    label = { Text("IPs to test") },
+                    placeholder = { Text("One IP per line") },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = SquircleShape(16.dp),
+                    colors = scanFieldColors(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilledTonalButton(
+                        onClick = {
+                            controller.updateSettings { it.copy(testList = testDraft) }
+                            controller.showMessage(
+                                "${Scanners.parseTestList(testDraft).size} IPs saved",
+                            )
+                        },
+                        shape = CircleShape,
+                    ) { Text("Save list") }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("text/*", "*/*")) },
+                        shape = CircleShape,
+                    ) { Text("Import file") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun scanFieldColors() = TextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+    focusedIndicatorColor = Color.Transparent,
+    unfocusedIndicatorColor = Color.Transparent,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1716,6 +2163,12 @@ fun SettingsScreen(controller: AppController) {
     var concurrencyDraft by remember(settings.scanConcurrency) {
         mutableFloatStateOf(settings.scanConcurrency.toFloat())
     }
+    var timeoutDraft by remember(settings.scanTimeoutMs) {
+        mutableFloatStateOf(settings.scanTimeoutMs.toFloat())
+    }
+    var snisDraft by remember(settings.customSnis) {
+        mutableStateOf(settings.customSnis)
+    }
     var cores by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     LaunchedEffect(Unit) { cores = controller.coresStatus() }
 
@@ -1791,8 +2244,9 @@ fun SettingsScreen(controller: AppController) {
                 subtitle = "Use HTTP/2 instead of HTTP/3 for MASQUE",
                 checked = settings.masqueHttp2,
                 infoText = "MASQUE normally runs over HTTP/3 (QUIC). If UDP is blocked " +
-                    "or throttled, HTTP/2 over TCP may pass instead. Applies to WARP " +
-                    "MASQUE on the next connect.",
+                    "or throttled, HTTP/2 over TCP may pass instead. Styx tries " +
+                    "the remembered winner first and falls back to the other " +
+                    "tactic automatically on MASQUE methods.",
                 onCheckedChange = { v -> controller.updateSettings { it.copy(masqueHttp2 = v) } },
             )
             InsetDivider(startIndent = 20)
@@ -1910,6 +2364,71 @@ fun SettingsScreen(controller: AppController) {
                     valueRange = 2f..64f,
                     steps = 30,
                 )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Probe timeout",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${timeoutDraft.toInt()} ms",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Slider(
+                    value = timeoutDraft,
+                    onValueChange = { timeoutDraft = it },
+                    onValueChangeFinished = {
+                        controller.updateSettings {
+                            it.copy(scanTimeoutMs = timeoutDraft.toInt())
+                        }
+                    },
+                    valueRange = 500f..10000f,
+                    steps = 18,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("Custom MASQUE SNIs", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Extra SNI candidates for the MASQUE scan, one per line. " +
+                        "Built-in candidates are always included.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = snisDraft,
+                    onValueChange = { snisDraft = it },
+                    label = { Text("SNIs") },
+                    placeholder = { Text("example.com") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = SquircleShape(16.dp),
+                    colors = scanFieldColors(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(
+                        onClick = {
+                            controller.updateSettings { it.copy(customSnis = snisDraft) }
+                            controller.showMessage("Custom SNIs saved")
+                        },
+                        enabled = snisDraft != settings.customSnis,
+                        shape = CircleShape,
+                    ) { Text("Save SNIs") }
+                    if (settings.masqueTactic.isNotBlank()) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "MASQUE tactic remembered: ${settings.masqueTactic.uppercase()} " +
+                                "(${settings.masqueNetworkKey})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
 

@@ -85,7 +85,7 @@ object ConfigGen {
                 )
             }
             Method.WARP_WG, Method.WARP_MASQUE -> outbounds.add(socksOutbound("proxy", Ports.AETHER))
-            Method.PSIPHON_WARP -> outbounds.add(socksOutbound("proxy", Ports.PSIPHON))
+            Method.PSIPHON_WARP, Method.PSIPHON_MASQUE -> outbounds.add(socksOutbound("proxy", Ports.PSIPHON))
         }
         if (plan.upstream != null) outbounds.add(upstreamOutbound(plan.upstream))
 
@@ -284,7 +284,7 @@ object ConfigGen {
      * user picked MASQUE underneath Psiphon.
      */
     fun usesMasque(plan: ConnectPlan): Boolean = when (plan.method) {
-        Method.WARP_MASQUE -> true
+        Method.WARP_MASQUE, Method.PSIPHON_MASQUE -> true
         Method.PSIPHON_WARP -> plan.masqueSni.isNotBlank() || plan.masqueHttp2
         else -> false
     }
@@ -358,7 +358,7 @@ object ConfigGen {
         when (plan.method) {
             Method.PSIPHON_VLESS ->
                 root["UpstreamProxyURL"] = JStr("socks5://127.0.0.1:${Ports.XRAY_SOCKS_IN}")
-            Method.PSIPHON_WARP ->
+            Method.PSIPHON_WARP, Method.PSIPHON_MASQUE ->
                 root["UpstreamProxyURL"] = JStr("socks5://127.0.0.1:${Ports.AETHER}")
             else -> Unit // not a Psiphon method; no upstream chain
         }

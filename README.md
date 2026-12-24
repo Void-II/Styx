@@ -13,8 +13,11 @@ package `com.styx.app`, arm64-v8a only.
   scanned clean IP (SNI/Host = worker host), optional TLS fragment.
 - **Psiphon over VLESS** — Psiphon tunnel core chained through the VLESS worker.
 - **WARP WireGuard** — Aether core, scanned endpoint.
-- **WARP MASQUE** — Aether core (QUIC or HTTP/2), scanned SNI.
-- **Psiphon over WARP** — Psiphon chained through Aether.
+- **WARP MASQUE** — Aether core, scanned endpoint IP + SNI pair, H3→H2
+  tactic ladder with per-network tactic memory.
+- **Psiphon over WARP WG** — Psiphon chained through Aether WireGuard.
+- **Psiphon over MASQUE** — Psiphon chained through Aether MASQUE using the
+  scanned IP+SNI pair.
 
 Upstream proxies (SOCKS5 / HTTP / VLESS-WS) live in the app and chain after
 the tunnel (`dialerProxy` in Xray, `--upstream` for Aether). They are never
@@ -31,21 +34,43 @@ TUN -> Xray "proxy" outbound
   Psiphon/VLESS:  -> SOCKS 1821 (Psiphon) -> upstream socks5://127.0.0.1:10808
                      -> Xray chain-in -> VLESS outbound -> worker
   WARP WG/MASQUE: -> SOCKS 1819 (Aether) -> WARP
-  Psiphon/WARP:   -> SOCKS 1821 (Psiphon) -> upstream socks5://127.0.0.1:1819
-                     -> Aether -> WARP
+  Psiphon/WG:     -> SOCKS 1821 (Psiphon) -> upstream socks5://127.0.0.1:1819
+                     -> Aether (WireGuard) -> WARP
+  Psiphon/MASQUE: -> SOCKS 1821 (Psiphon) -> upstream socks5://127.0.0.1:1819
+                     -> Aether (MASQUE, scanned IP+SNI) -> WARP
   upstream proxy: VLESS dials it via dialerProxy; Aether dials chain-in
                      (10808) which routing sends to the upstream outbound
 Health check: SOCKS inbound 10809, always routed to "proxy".
 ```
 
 Connection is automated: first run or a failed last config triggers a scan,
-applies the best result, and connects. The **Slow?** button while connected
-terminates, rescans, and reconnects. Scanners: clean IPs (TLS handshake
-timing with worker SNI), WARP endpoints (QUIC version-negotiation liveness on
-UDP/443 + WireGuard probe — WG servers rarely answer invalid initiations, so
-QUIC VN is the real signal; Aether validates on connect), MASQUE SNI (TLS
-handshake acceptance). Results are inline with ping tags (green ≤500 ms,
-amber ≤1000 ms, red >1000 ms) and Clear.
+applies the best result, and connects; a failed direct attempt rescans once
+and retries. MASQUE methods walk an H3→H2 tactic ladder (remembered winner
+first per network type). The Dashboard shows live connection steps (scan →
+core start → handshake → verify exit IP/colo → connected), plain-word failure
+reasons, and a real download speed test through the live config. The
+**Slow?** button while connected terminates, rescans (IP+SNI pair on MASQUE),
+and reconnects.
+
+Scanners (original implementation, Asha-grade depth):
+
+- **Clean IPs** — modes Quick (random Cloudflare ranges), Custom (count,
+  concurrency, timeout, ports, CIDR ranges incl. built-in Cloudflare ranges),
+  Test List (paste + file import), PoP discovery (reachable colos). Staged
+  probe: repeat TCP (latency/jitter/loss) → TLS with worker SNI →
+  `/cdn-cgi/trace` colo confirmation. If ranges are blocked, smart fallback
+  resolves Cloudflare-fronted domains to candidate IPs. Live progress,
+  cancel, inline results with Clear, working-only filter, sort by speed,
+  copy/apply-best/export, colo tags, ping tags on the right (green ≤500 ms,
+  amber ≤1000 ms, red >1000 ms). Scan settings/results/last-best persist.
+- **WARP endpoints** — QUIC version-negotiation liveness on UDP/443 +
+  WireGuard probe (WG servers rarely answer invalid initiations, so QUIC VN
+  is the real signal; Aether validates on connect).
+- **MASQUE IP + SNI (paired)** — endpoint IP scan over WARP ranges (QUIC/H3
+  liveness + TLS/H2 probe), then SNI scan (built-in + custom candidates)
+  against the best IP with ALPN h2 and HTTP/2 preface+SETTINGS verification,
+  ranked IP+SNI pairs, path-MTU hint from QUIC packet-size probing, apply
+  pair to the MASQUE methods; auto-connect and Slow? use/rescan the pair.
 
 ## Worker deployment
 
@@ -110,8 +135,11 @@ must be pasted manually in the GitHub UI once.
 2. Profiles → Deploy worker with a Cloudflare token (Workers Scripts: Edit +
    Account Analytics: Read); check the usage card fills in.
 3. Connect with each method: VLESS, Psiphon over VLESS, WARP WG, WARP MASQUE,
-   Psiphon over WARP. Watch Logs on failure.
-4. Run each scanner manually; check ping tags and Apply.
+   Psiphon over WARP WG, Psiphon over MASQUE. Watch the connection steps and
+   Logs on failure.
+4. Run each scanner manually (clean-IP Quick/Custom/Test List/PoP, MASQUE
+   IP+SNI pair); check colo/ping tags, Apply best, copy/export, and the
+   speed test while connected.
 5. While connected, tap **Slow?** — it should terminate, rescan, reconnect.
 6. Add an upstream proxy (SOCKS5/HTTP/VLESS link), select it, reconnect.
 7. Background the app / lock the phone; disconnect from the notification.
@@ -122,5 +150,8 @@ must be pasted manually in the GitHub UI once.
 - No live tunnel has been exercised yet — cores are wired and compiled, but
   VLESS/WARP/Psiphon behavior on a real network is a first device test.
 - WARP endpoint scan proves QUIC liveness, not a full WireGuard handshake.
-- Psiphon-over-WARP uses WireGuard unless a MASQUE SNI / HTTP/2 is set.
+- MASQUE SNI verification proves TLS + HTTP/2 SETTINGS acceptance for that
+  name; only Aether connecting proves MASQUE CONNECT-UDP is accepted.
+- Speed test runs through the live config's SOCKS inbound, so it needs an
+  active connection; the result is attached to the applied scan row.
 - Upstream VLESS links: WebSocket transport only (REALITY etc. rejected).

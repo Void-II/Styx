@@ -105,7 +105,7 @@ class CoreEngine(
                         waitForSocksPort(Ports.AETHER, AETHER_TIMEOUT_MS, aetherProcess, "aether")
                         startXray(plan, tunFd)
                     }
-                    Method.PSIPHON_WARP -> {
+                    Method.PSIPHON_WARP, Method.PSIPHON_MASQUE -> {
                         startAether(plan)
                         waitForSocksPort(Ports.AETHER, AETHER_TIMEOUT_MS, aetherProcess, "aether")
                         startPsiphon(plan)

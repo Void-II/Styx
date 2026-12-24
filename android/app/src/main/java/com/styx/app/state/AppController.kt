@@ -12,6 +12,9 @@ import com.styx.app.core.Deploy
 import com.styx.app.core.CfAccount
 import com.styx.app.core.ConnectPlan
 import com.styx.app.core.EngineHolder
+import com.styx.app.core.MasqueTactics
+import com.styx.app.core.Ports
+import com.styx.app.core.ScanOptions
 import com.styx.app.core.Scanners
 import com.styx.app.core.Usage
 import com.styx.app.core.WorkerUsage
@@ -19,12 +22,15 @@ import com.styx.app.core.coreStatus
 import com.styx.app.data.Store
 import com.styx.app.model.AppSettings
 import com.styx.app.model.ConnPhase
+import com.styx.app.model.ConnStep
+import com.styx.app.model.ConnStepState
 import com.styx.app.model.ConnState
 import com.styx.app.model.Deployment
 import com.styx.app.model.LastGood
 import com.styx.app.model.LogLine
 import com.styx.app.model.Method
 import com.styx.app.model.ScanKind
+import com.styx.app.model.ScanMode
 import com.styx.app.model.ScanResult
 import com.styx.app.model.Upstream
 import com.styx.app.service.StyxVpnService
@@ -94,6 +100,12 @@ class AppController(context: Context) : ViewModel() {
 
     private val _busyMessage = MutableStateFlow<String?>(null)
     val busyMessage: StateFlow<String?> = _busyMessage.asStateFlow()
+
+    private val _speedTesting = MutableStateFlow(false)
+    val speedTesting: StateFlow<Boolean> = _speedTesting.asStateFlow()
+
+    private val _masqueMtu = MutableStateFlow(-1)
+    val masqueMtu: StateFlow<Int> = _masqueMtu.asStateFlow()
 
     private val _usage = MutableStateFlow<Map<String, WorkerUsage>>(emptyMap())
     val usage: StateFlow<Map<String, WorkerUsage>> = _usage.asStateFlow()
@@ -312,6 +324,7 @@ class AppController(context: Context) : ViewModel() {
                 upBps = 0L,
                 downBps = 0L,
                 exitInfo = "",
+                steps = emptyList(),
             )
         }
         log("app", "Disconnected")
@@ -331,12 +344,22 @@ class AppController(context: Context) : ViewModel() {
     private suspend fun doConnect(forceScan: Boolean) {
         val method = _method.value
         val deployment = selectedDeployment()
+        beginSteps(method)
         if (method.needsWorker && deployment == null) {
+            setStep("scan", ConnStepState.FAILED, "No deployment")
             fail("No deployment selected. Deploy a worker or add one in Profiles.")
             return
         }
 
         val params = Params.from(_lastGood.value[method])
+        // MASQUE pair may live under either MASQUE method's last-good.
+        if (method.isMasque && params.masqueSni.isBlank()) {
+            val other = if (method == Method.WARP_MASQUE) Method.PSIPHON_MASQUE else Method.WARP_MASQUE
+            _lastGood.value[other]?.let {
+                if (params.warpEndpoint.isBlank()) params.warpEndpoint = it.warpEndpoint
+                params.masqueSni = it.masqueSni
+            }
+        }
         val kind = scanKindFor(method)
         var scanned = false
 
@@ -344,25 +367,123 @@ class AppController(context: Context) : ViewModel() {
             if (forceScan || !params.usableFor(method)) {
                 scanned = true
                 if (!scanAndApply(kind, method, params)) return
+            } else {
+                setStep("scan", ConnStepState.DONE, "Reusing last good parameters")
             }
 
-            if (attempt(method, deployment, params)) return
+            if (attemptWithTactics(method, deployment, params)) return
 
             if (!scanned) {
                 log("app", "Direct connect failed; scanning for fresh parameters")
                 scanned = true
                 if (!scanAndApply(kind, method, params)) return
-                if (attempt(method, deployment, params)) return
+                if (attemptWithTactics(method, deployment, params)) return
             }
 
+            setStep("core", ConnStepState.FAILED, plainFailure(lastEngineMessage))
             fail(
-                lastEngineMessage.ifBlank {
+                plainFailure(lastEngineMessage).ifBlank {
                     "Could not connect with ${method.title}. Check Logs for details."
                 },
             )
         } catch (e: CancellationException) {
-            _conn.update { it.copy(phase = ConnPhase.IDLE, message = "") }
+            _conn.update { it.copy(phase = ConnPhase.IDLE, message = "", steps = emptyList()) }
             throw e
+        }
+    }
+
+    /**
+     * MASQUE methods walk the tactic ladder (remembered winner first:
+     * H3 then H2, or reverse); other methods attempt once. The winning
+     * tactic is remembered for this network.
+     */
+    private suspend fun attemptWithTactics(
+        method: Method,
+        deployment: Deployment?,
+        params: Params,
+    ): Boolean {
+        if (!method.isMasque) return attempt(method, deployment, params, null)
+        val remembered = if (_settings.value.masqueNetworkKey == networkKey()) {
+            _settings.value.masqueTactic
+        } else {
+            ""
+        }
+        for (http2 in MasqueTactics.ladder(remembered)) {
+            setStep("core", ConnStepState.RUNNING, "MASQUE ${MasqueTactics.name(http2).uppercase()}")
+            if (attempt(method, deployment, params, http2)) {
+                updateSettings {
+                    it.copy(
+                        masqueHttp2 = http2,
+                        masqueTactic = MasqueTactics.name(http2),
+                        masqueNetworkKey = networkKey(),
+                    )
+                }
+                log("app", "MASQUE tactic ${MasqueTactics.name(http2)} remembered for this network")
+                return true
+            }
+            log("app", "MASQUE ${MasqueTactics.name(http2)} failed; trying next tactic")
+        }
+        return false
+    }
+
+    /** Coarse network identity for tactic memory (no SSID permission needed). */
+    private fun networkKey(): String {
+        return try {
+            val cm = appContext.getSystemService(android.net.ConnectivityManager::class.java)
+            val network = cm?.activeNetwork
+            val caps = network?.let { cm.getNetworkCapabilities(it) }
+            when {
+                caps == null -> "unknown"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> "other"
+            }
+        } catch (e: Exception) {
+            "unknown"
+        }
+    }
+
+    private fun plainFailure(raw: String): String {
+        val m = raw.lowercase()
+        return when {
+            raw.isBlank() -> ""
+            "did not come up" in m || "timeout" in m ->
+                "The core did not come up in time. The network may be blocking this method; try Slow? to rescan or pick another method."
+            "permission" in m -> "VPN permission was not granted."
+            "no deployment" in m -> raw
+            else -> raw
+        }
+    }
+
+    // --- connection steps ---------------------------------------------------
+
+    private fun beginSteps(method: Method) {
+        val scanLabel = when (scanKindFor(method)) {
+            ScanKind.CLEAN_IP -> "Scan clean IPs"
+            ScanKind.WARP_ENDPOINT -> "Scan WARP endpoints"
+            else -> "Scan MASQUE IP + SNI"
+        }
+        _conn.update {
+            it.copy(
+                steps = listOf(
+                    ConnStep("scan", scanLabel),
+                    ConnStep("core", "Start core"),
+                    ConnStep("handshake", "Handshake"),
+                    ConnStep("verify", "Verify exit"),
+                    ConnStep("done", "Connected"),
+                ),
+            )
+        }
+    }
+
+    private fun setStep(id: String, state: ConnStepState, detail: String = "") {
+        _conn.update { conn ->
+            conn.copy(
+                steps = conn.steps.map { step ->
+                    if (step.id == id) step.copy(state = state, detail = detail) else step
+                },
+            )
         }
     }
 
@@ -371,11 +492,14 @@ class AppController(context: Context) : ViewModel() {
         _conn.update {
             it.copy(phase = ConnPhase.SCANNING, method = method, message = scanLabel(kind))
         }
+        setStep("scan", ConnStepState.RUNNING, scanLabel(kind))
         val best = scanInternal(kind)
         if (best == null) {
+            setStep("scan", ConnStepState.FAILED, "Nothing reachable")
             fail("Scan found no working ${scanNoun(kind)}. Try again or check the network.")
             return false
         }
+        setStep("scan", ConnStepState.DONE, "${best.value} · ${best.ms} ms")
         params.apply(best)
         log("scan", "Best ${scanNoun(kind)}: ${best.value} (${best.ms} ms)")
         return true
@@ -386,6 +510,7 @@ class AppController(context: Context) : ViewModel() {
         method: Method,
         deployment: Deployment?,
         params: Params,
+        masqueHttp2Override: Boolean?,
     ): Boolean {
         val s = _settings.value
         val plan = ConnectPlan(
@@ -396,7 +521,7 @@ class AppController(context: Context) : ViewModel() {
             masqueSni = params.masqueSni,
             upstream = selectedUpstream(),
             fragment = s.fragment,
-            masqueHttp2 = s.masqueHttp2,
+            masqueHttp2 = masqueHttp2Override ?: s.masqueHttp2,
             psiphonRegion = s.psiphonRegion.trim(),
         )
         currentPlan = plan
@@ -416,6 +541,8 @@ class AppController(context: Context) : ViewModel() {
             )
         }
         log("app", "Connecting via ${method.title}")
+        setStep("core", ConnStepState.RUNNING, method.title)
+        setStep("handshake", ConnStepState.RUNNING, "Waiting for the core")
         EngineHolder.pendingPlan = plan
         engineStarted = true
         try {
@@ -458,7 +585,23 @@ class AppController(context: Context) : ViewModel() {
                 exitInfo = "",
             )
         }
+        setStep("core", ConnStepState.DONE)
+        setStep("handshake", ConnStepState.DONE)
+        setStep("verify", ConnStepState.RUNNING, "Checking exit IP")
+        setStep("done", ConnStepState.DONE)
         log("app", "Connected via ${plan.method.title}")
+        viewModelScope.launch {
+            val exit = Scanners.exitInfoViaSocks(Ports.TEST_IN)
+            if (_conn.value.phase == ConnPhase.CONNECTED) {
+                if (exit.isNotBlank()) {
+                    _conn.update { it.copy(exitInfo = exit) }
+                    setStep("verify", ConnStepState.DONE, exit)
+                    log("app", "Exit: $exit")
+                } else {
+                    setStep("verify", ConnStepState.DONE, "Exit check silent")
+                }
+            }
+        }
         val good = LastGood(
             method = plan.method,
             cleanIp = plan.cleanIp,
@@ -601,7 +744,84 @@ class AppController(context: Context) : ViewModel() {
     fun scanKindFor(method: Method): ScanKind = when (method) {
         Method.VLESS, Method.PSIPHON_VLESS -> ScanKind.CLEAN_IP
         Method.WARP_WG, Method.PSIPHON_WARP -> ScanKind.WARP_ENDPOINT
-        Method.WARP_MASQUE -> ScanKind.MASQUE_SNI
+        Method.WARP_MASQUE, Method.PSIPHON_MASQUE -> ScanKind.MASQUE_PAIR
+    }
+
+    fun cancelScan() {
+        scanJob?.cancel()
+        scanJob = null
+        _scanning.value = null
+        _scanProgress.value = null
+        log("scan", "Scan cancelled by user")
+    }
+
+    /** Real download speed test through the running core's SOCKS inbound. */
+    fun speedTest() {
+        if (_conn.value.phase != ConnPhase.CONNECTED) {
+            showMessage("Connect first; the speed test runs through the live config")
+            return
+        }
+        if (_speedTesting.value) return
+        _speedTesting.value = true
+        viewModelScope.launch {
+            try {
+                val kbps = Scanners.speedTestKbps(Ports.TEST_IN)
+                if (kbps <= 0) {
+                    showMessage("Speed test failed through the current config")
+                    log("speed", "Speed test failed")
+                } else {
+                    val label = if (kbps >= 1000) {
+                        String.format(java.util.Locale.US, "%.1f Mbps", kbps / 1000.0)
+                    } else {
+                        "$kbps kbps"
+                    }
+                    showMessage("Download speed: $label")
+                    log("speed", "Download speed $label")
+                    attachSpeedToBest(kbps)
+                }
+            } finally {
+                _speedTesting.value = false
+            }
+        }
+    }
+
+    private fun attachSpeedToBest(kbps: Long) {
+        val plan = currentPlan ?: return
+        val (kind, value) = when {
+            plan.cleanIp.isNotBlank() -> ScanKind.CLEAN_IP to plan.cleanIp
+            plan.masqueSni.isNotBlank() && plan.warpEndpoint.isNotBlank() ->
+                ScanKind.MASQUE_PAIR to "${plan.warpEndpoint.substringBefore(':')}|${plan.masqueSni}"
+            plan.warpEndpoint.isNotBlank() -> ScanKind.WARP_ENDPOINT to plan.warpEndpoint
+            else -> return
+        }
+        val list = _scanResults.value[kind] ?: return
+        val updated = list.map { r ->
+            if (r.value == value || r.value.substringBefore(':') == value) {
+                r.copy(speedKbps = kbps)
+            } else {
+                r
+            }
+        }
+        if (updated != list) {
+            _scanResults.update { it + (kind to updated) }
+            viewModelScope.launch { store.saveScanResults(kind, updated) }
+        }
+    }
+
+    /** Export text for a scan kind (share/copy from the UI). */
+    fun exportScan(kind: ScanKind): String {
+        val rows = _scanResults.value[kind].orEmpty()
+        return rows.joinToString("\n") { r ->
+            buildString {
+                append(r.value)
+                if (r.ok) append(" ").append(r.ms).append("ms") else append(" failed")
+                if (r.colo.isNotBlank()) append(" colo=").append(r.colo)
+                if (r.jitterMs >= 0) append(" jitter=").append(r.jitterMs).append("ms")
+                if (r.lossPct >= 0) append(" loss=").append(r.lossPct).append('%')
+                if (r.speedKbps > 0) append(" speed=").append(r.speedKbps).append("kbps")
+                if (r.detail.isNotBlank()) append(" ").append(r.detail)
+            }
+        }
     }
 
     fun scan(kind: ScanKind) {
@@ -643,9 +863,14 @@ class AppController(context: Context) : ViewModel() {
         val method = _method.value
         val existing = _lastGood.value[method] ?: LastGood(method = method)
         val updated = when (result.kind) {
-            ScanKind.CLEAN_IP -> existing.copy(cleanIp = result.value)
+            ScanKind.CLEAN_IP -> existing.copy(cleanIp = result.value.substringBefore(':'))
             ScanKind.WARP_ENDPOINT -> existing.copy(warpEndpoint = result.value)
+            ScanKind.MASQUE_IP -> existing.copy(warpEndpoint = result.value)
             ScanKind.MASQUE_SNI -> existing.copy(masqueSni = result.value)
+            ScanKind.MASQUE_PAIR -> existing.copy(
+                warpEndpoint = result.value.substringBefore('|'),
+                masqueSni = result.value.substringAfter('|', ""),
+            )
         }.copy(
             deploymentId = selectedDeployment()?.id ?: existing.deploymentId,
             upstreamId = _selectedUpstreamId.value,
@@ -659,7 +884,14 @@ class AppController(context: Context) : ViewModel() {
 
     private suspend fun scanInternal(kind: ScanKind): ScanResult? {
         val s = _settings.value
-        val count = s.scanCount.coerceIn(1, 500)
+        val mode = ScanMode.fromId(s.scanMode)
+        val count = when {
+            kind == ScanKind.CLEAN_IP && mode == ScanMode.POP ->
+                maxOf(s.scanCount.coerceIn(1, 500), 104)
+            kind == ScanKind.CLEAN_IP && mode == ScanMode.TEST_LIST ->
+                Scanners.parseTestList(s.testList).size.coerceAtLeast(1)
+            else -> s.scanCount.coerceIn(1, 500)
+        }
         val concurrency = s.scanConcurrency.coerceIn(1, 128)
         _scanning.value = kind
         _scanProgress.value = 0 to count
@@ -676,23 +908,63 @@ class AppController(context: Context) : ViewModel() {
                         log("scan", "Clean IP scan needs a deployment host")
                         return null
                     }
-                    Scanners.scanCleanIps(host, count, concurrency, onProgress)
+                    if (mode == ScanMode.TEST_LIST && Scanners.parseTestList(s.testList).isEmpty()) {
+                        showMessage("Paste or import IPs first (Test list mode)")
+                        return null
+                    }
+                    Scanners.scanCleanIps(
+                        host,
+                        ScanOptions(
+                            mode = mode,
+                            count = count,
+                            concurrency = concurrency,
+                            timeoutMs = s.scanTimeoutMs,
+                            ports = Scanners.parsePorts(s.scanPorts),
+                            ranges = Scanners.parseCidrs(s.scanRanges),
+                            testIps = Scanners.parseTestList(s.testList),
+                        ),
+                        onProgress,
+                    )
                 }
                 ScanKind.WARP_ENDPOINT ->
-                    Scanners.scanWarpEndpoints(count, concurrency, onProgress)
-                ScanKind.MASQUE_SNI -> {
-                    val ip = masqueScanIp()
-                    Scanners.scanMasqueSni(ip, emptyList(), concurrency, onProgress)
+                    Scanners.scanWarpEndpoints(count, concurrency, onProgress,
+                        timeoutMs = minOf(s.scanTimeoutMs, 2_500))
+                ScanKind.MASQUE_IP ->
+                    Scanners.scanMasqueIps(count, concurrency, onProgress, s.scanTimeoutMs)
+                ScanKind.MASQUE_SNI ->
+                    Scanners.scanMasqueSni(
+                        masqueScanIp(), Scanners.parseSnis(s.customSnis),
+                        concurrency, onProgress, s.scanTimeoutMs,
+                    )
+                ScanKind.MASQUE_PAIR -> {
+                    val pair = Scanners.scanMasquePair(
+                        count, concurrency, Scanners.parseSnis(s.customSnis),
+                        onProgress, s.scanTimeoutMs,
+                    )
+                    if (pair.ips.isNotEmpty()) {
+                        _scanResults.update { it + (ScanKind.MASQUE_IP to pair.ips) }
+                        viewModelScope.launch { store.saveScanResults(ScanKind.MASQUE_IP, pair.ips) }
+                    }
+                    if (pair.snis.isNotEmpty()) {
+                        _scanResults.update { it + (ScanKind.MASQUE_SNI to pair.snis) }
+                        viewModelScope.launch { store.saveScanResults(ScanKind.MASQUE_SNI, pair.snis) }
+                    }
+                    if (pair.mtu > 0) {
+                        _masqueMtu.value = pair.mtu
+                        log("scan", "MASQUE path MTU hint: ${pair.mtu} bytes")
+                    }
+                    pair.pairs
                 }
             }
-            val sorted = results.sortedWith(
-                compareByDescending<ScanResult> { it.ok }.thenBy { if (it.ok) it.ms else Long.MAX_VALUE },
-            )
+            val sorted = Scanners.sortResults(results)
             _scanResults.update { it + (kind to sorted) }
             viewModelScope.launch { store.saveScanResults(kind, sorted) }
             val best = sorted.firstOrNull { it.ok }
             if (best == null) {
                 showMessage("Scan found no working ${scanNoun(kind)}")
+            } else {
+                // Persist as last-best for the current method right away.
+                applyScanResultSilent(best)
             }
             log(
                 "scan",
@@ -713,9 +985,33 @@ class AppController(context: Context) : ViewModel() {
         }
     }
 
+    private fun applyScanResultSilent(result: ScanResult) {
+        val method = _method.value
+        val relevant = when (result.kind) {
+            ScanKind.CLEAN_IP -> method.needsWorker
+            ScanKind.WARP_ENDPOINT -> method == Method.WARP_WG || method == Method.PSIPHON_WARP
+            ScanKind.MASQUE_IP, ScanKind.MASQUE_SNI, ScanKind.MASQUE_PAIR -> method.isMasque
+        }
+        if (!relevant) return
+        val existing = _lastGood.value[method] ?: LastGood(method = method)
+        val updated = when (result.kind) {
+            ScanKind.CLEAN_IP -> existing.copy(cleanIp = result.value.substringBefore(':'))
+            ScanKind.WARP_ENDPOINT, ScanKind.MASQUE_IP -> existing.copy(warpEndpoint = result.value)
+            ScanKind.MASQUE_SNI -> existing.copy(masqueSni = result.value)
+            ScanKind.MASQUE_PAIR -> existing.copy(
+                warpEndpoint = result.value.substringBefore('|'),
+                masqueSni = result.value.substringAfter('|', ""),
+            )
+        }.copy(at = System.currentTimeMillis())
+        _lastGood.update { it + (method to updated) }
+        viewModelScope.launch { store.saveLastGood(updated) }
+    }
+
     /** IP the MASQUE SNI probe dials: last endpoint if known, else a WARP anycast IP. */
     private fun masqueScanIp(): String {
         val endpoint = _lastGood.value[Method.WARP_MASQUE]?.warpEndpoint
+            ?: _lastGood.value[Method.PSIPHON_MASQUE]?.warpEndpoint
+            ?: _scanResults.value[ScanKind.MASQUE_IP]?.firstOrNull { it.ok }?.value
             ?: _lastGood.value[Method.WARP_WG]?.warpEndpoint
             ?: ""
         val ip = endpoint.substringBefore(':').trim()
@@ -727,13 +1023,17 @@ class AppController(context: Context) : ViewModel() {
     private fun scanLabel(kind: ScanKind): String = when (kind) {
         ScanKind.CLEAN_IP -> "Scanning clean IPs"
         ScanKind.WARP_ENDPOINT -> "Scanning WARP endpoints"
+        ScanKind.MASQUE_IP -> "Scanning MASQUE IPs"
         ScanKind.MASQUE_SNI -> "Scanning MASQUE SNIs"
+        ScanKind.MASQUE_PAIR -> "Scanning MASQUE IP + SNI"
     }
 
     private fun scanNoun(kind: ScanKind): String = when (kind) {
         ScanKind.CLEAN_IP -> "clean IP"
         ScanKind.WARP_ENDPOINT -> "WARP endpoint"
+        ScanKind.MASQUE_IP -> "MASQUE IP"
         ScanKind.MASQUE_SNI -> "MASQUE SNI"
+        ScanKind.MASQUE_PAIR -> "MASQUE pair"
     }
 
     // --- deployments --------------------------------------------------------
@@ -857,14 +1157,19 @@ class AppController(context: Context) : ViewModel() {
         fun usableFor(method: Method): Boolean = when (method) {
             Method.VLESS, Method.PSIPHON_VLESS -> cleanIp.isNotBlank()
             Method.WARP_WG, Method.PSIPHON_WARP -> warpEndpoint.isNotBlank()
-            Method.WARP_MASQUE -> masqueSni.isNotBlank()
+            Method.WARP_MASQUE, Method.PSIPHON_MASQUE ->
+                warpEndpoint.isNotBlank() && masqueSni.isNotBlank()
         }
 
         fun apply(result: ScanResult) {
             when (result.kind) {
-                ScanKind.CLEAN_IP -> cleanIp = result.value
-                ScanKind.WARP_ENDPOINT -> warpEndpoint = result.value
+                ScanKind.CLEAN_IP -> cleanIp = result.value.substringBefore(':')
+                ScanKind.WARP_ENDPOINT, ScanKind.MASQUE_IP -> warpEndpoint = result.value
                 ScanKind.MASQUE_SNI -> masqueSni = result.value
+                ScanKind.MASQUE_PAIR -> {
+                    warpEndpoint = result.value.substringBefore('|')
+                    masqueSni = result.value.substringAfter('|', masqueSni)
+                }
             }
         }
 

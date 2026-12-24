@@ -114,6 +114,14 @@ class Store(private val context: Context) {
                 scanCount = o.num("scanCount", 60).toInt().coerceIn(10, 300),
                 scanConcurrency = o.num("scanConcurrency", 16).toInt().coerceIn(1, 64),
                 autoConnect = o.bool("autoConnect"),
+                scanMode = o.str("scanMode", "quick"),
+                scanTimeoutMs = o.num("scanTimeoutMs", 4000).toInt().coerceIn(500, 15000),
+                scanPorts = o.str("scanPorts", "443"),
+                scanRanges = o.str("scanRanges"),
+                testList = o.str("testList"),
+                customSnis = o.str("customSnis"),
+                masqueTactic = o.str("masqueTactic"),
+                masqueNetworkKey = o.str("masqueNetworkKey"),
             )
         } catch (e: Exception) { AppSettings() }
     }
@@ -122,6 +130,9 @@ class Store(private val context: Context) {
         "themeMode" to s.themeMode, "dynamicColor" to s.dynamicColor, "amoled" to s.amoled,
         "fragment" to s.fragment, "masqueHttp2" to s.masqueHttp2, "psiphonRegion" to s.psiphonRegion,
         "scanCount" to s.scanCount, "scanConcurrency" to s.scanConcurrency, "autoConnect" to s.autoConnect,
+        "scanMode" to s.scanMode, "scanTimeoutMs" to s.scanTimeoutMs, "scanPorts" to s.scanPorts,
+        "scanRanges" to s.scanRanges, "testList" to s.testList, "customSnis" to s.customSnis,
+        "masqueTactic" to s.masqueTactic, "masqueNetworkKey" to s.masqueNetworkKey,
     ).render())
 
     // ---- method
@@ -222,7 +233,9 @@ class Store(private val context: Context) {
             ScanKind.entries.associateWith { kind ->
                 root.arr(kind.name).mapNotNull { v ->
                     val o = v as? JObj ?: return@mapNotNull null
-                    ScanResult(kind, o.str("value"), o.num("ms", -1), o.str("detail"), o.num("at"))
+                    ScanResult(kind, o.str("value"), o.num("ms", -1), o.str("detail"), o.num("at"),
+                        colo = o.str("colo"), jitterMs = o.num("jitterMs", -1),
+                        lossPct = o.num("lossPct", -1).toInt(), speedKbps = o.num("speedKbps", -1))
                 }
             }.filterValues { it.isNotEmpty() }
         } catch (e: Exception) { emptyMap() }
@@ -244,7 +257,9 @@ class Store(private val context: Context) {
         val root = JObj()
         for ((kind, list) in map) {
             root[kind.name] = JArr(list.map { r ->
-                jobj("value" to r.value, "ms" to r.ms, "detail" to r.detail, "at" to r.at)
+                jobj("value" to r.value, "ms" to r.ms, "detail" to r.detail, "at" to r.at,
+                    "colo" to r.colo, "jitterMs" to r.jitterMs, "lossPct" to r.lossPct,
+                    "speedKbps" to r.speedKbps)
             }.toMutableList())
         }
         put(K.scanResults, root.render())
