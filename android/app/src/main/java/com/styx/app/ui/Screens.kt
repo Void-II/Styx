@@ -3,6 +3,7 @@ package com.styx.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,28 +24,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.VpnKey
-import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -59,14 +60,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +86,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -136,6 +141,13 @@ internal fun formatBps(bps: Long): String {
     return "%.2f Gbps".format(Locale.US, mb / 1000.0)
 }
 
+/** Speed figure split into value + unit for display typography. */
+internal fun splitBps(bps: Long): Pair<String, String> {
+    val full = formatBps(bps)
+    val idx = full.lastIndexOf(' ')
+    return if (idx > 0) full.substring(0, idx) to full.substring(idx + 1) else full to ""
+}
+
 internal fun formatDuration(ms: Long): String {
     val totalSec = (ms / 1000).coerceAtLeast(0)
     val h = totalSec / 3600
@@ -145,11 +157,11 @@ internal fun formatDuration(ms: Long): String {
 }
 
 private fun methodIcon(method: Method): ImageVector = when (method) {
-    Method.VLESS -> Icons.Filled.VpnKey
-    Method.PSIPHON_VLESS -> Icons.Filled.Security
-    Method.WARP_WG -> Icons.Filled.Wifi
-    Method.WARP_MASQUE -> Icons.Filled.Language
-    Method.PSIPHON_WARP -> Icons.Filled.Security
+    Method.VLESS -> Icons.Outlined.VpnKey
+    Method.PSIPHON_VLESS -> Icons.Outlined.Security
+    Method.WARP_WG -> Icons.Outlined.Wifi
+    Method.WARP_MASQUE -> Icons.Outlined.Language
+    Method.PSIPHON_WARP -> Icons.Outlined.Security
 }
 
 private fun methodInfo(method: Method): String = when (method) {
@@ -209,9 +221,9 @@ private fun BusyBanner(controller: AppController) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 14.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = CircleShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
         ),
     ) {
         Row(
@@ -221,11 +233,11 @@ private fun BusyBanner(controller: AppController) {
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = { controller.clearBusyMessage() }) {
-                Icon(Icons.Filled.Close, contentDescription = "Dismiss")
+                Icon(Icons.Outlined.Close, contentDescription = "Dismiss")
             }
         }
     }
@@ -277,15 +289,19 @@ fun DashboardScreen(controller: AppController) {
 
     // Recent download speed history for the sparkline.
     val history = remember { mutableStateListOf<Long>() }
+    val upHistory = remember { mutableStateListOf<Long>() }
     LaunchedEffect(connected) {
         if (connected) {
             while (true) {
                 history.add(controller.conn.value.downBps)
+                upHistory.add(controller.conn.value.upBps)
                 while (history.size > 40) history.removeAt(0)
+                while (upHistory.size > 40) upHistory.removeAt(0)
                 delay(1_000)
             }
         } else if (controller.conn.value.phase == ConnPhase.IDLE) {
             history.clear()
+            upHistory.clear()
         }
     }
 
@@ -310,169 +326,219 @@ fun DashboardScreen(controller: AppController) {
     ) {
         BusyBanner(controller)
 
-        // Hero status card.
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ),
+        // Status card: exit/state hero, big speed figure, live chart.
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(10.dp, SquircleShape(24.dp)),
+            shape = SquircleShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-            Column(modifier = Modifier.padding(22.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(12.dp)
+                            .size(9.dp)
                             .clip(CircleShape)
                             .background(
                                 when (conn.phase) {
-                                    ConnPhase.CONNECTED -> MaterialTheme.colorScheme.primary
+                                    ConnPhase.CONNECTED -> Color(0xFF30D158)
                                     ConnPhase.FAILED -> MaterialTheme.colorScheme.error
-                                    ConnPhase.IDLE -> MaterialTheme.colorScheme.outline
-                                    else -> MaterialTheme.colorScheme.tertiary
+                                    ConnPhase.IDLE ->
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                                    else -> Color(0xFFFF9F0A)
                                 },
                             ),
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = when (conn.phase) {
-                            ConnPhase.IDLE -> "Not connected"
-                            ConnPhase.SCANNING -> "Scanning"
-                            ConnPhase.CONNECTING -> "Connecting"
-                            ConnPhase.CONNECTED -> "Connected"
-                            ConnPhase.STOPPING -> "Restarting"
-                            ConnPhase.FAILED -> "Connection failed"
+                            ConnPhase.IDLE -> "NOT CONNECTED"
+                            ConnPhase.SCANNING -> "SCANNING"
+                            ConnPhase.CONNECTING -> "CONNECTING"
+                            ConnPhase.CONNECTED -> "CONNECTED"
+                            ConnPhase.STOPPING -> "RESTARTING"
+                            ConnPhase.FAILED -> "CONNECTION FAILED"
                         },
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = method.title + "  ·  " + method.subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                )
-                if (conn.message.isNotBlank() && conn.phase != ConnPhase.CONNECTED) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = conn.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (conn.phase == ConnPhase.FAILED) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                        },
-                    )
-                }
-                if (connected && conn.exitInfo.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = conn.exitInfo,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
-                SpeedSparkline(history)
-                Spacer(Modifier.height(14.dp))
-
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    StatCell(
-                        label = "Download",
-                        value = if (connected) formatBps(conn.downBps) else "—",
-                        icon = Icons.Filled.ArrowDownward,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatCell(
-                        label = "Upload",
-                        value = if (connected) formatBps(conn.upBps) else "—",
-                        icon = Icons.Filled.ArrowUpward,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatCell(
-                        label = "Session",
-                        value = if (connected && conn.sinceMs > 0) {
-                            formatDuration(now - conn.sinceMs)
-                        } else {
-                            "—"
-                        },
-                        icon = Icons.Filled.Speed,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (connected) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Total  ↓ ${formatBytes(conn.downBytes)}   ↑ ${formatBytes(conn.upBytes)}",
                         style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.weight(1f))
+                    if (connected && conn.sinceMs > 0) {
+                        Text(
+                            text = formatDuration(now - conn.sinceMs),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = method.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = when {
+                        connected && conn.exitInfo.isNotBlank() -> conn.exitInfo
+                        conn.message.isNotBlank() && conn.phase != ConnPhase.CONNECTED ->
+                            conn.message
+                        else -> method.subtitle
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (conn.phase == ConnPhase.FAILED) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Spacer(Modifier.height(18.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "DOWNLOAD",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val down = if (connected) splitBps(conn.downBps) else "—" to ""
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = down.first,
+                                style = MaterialTheme.typography.displayLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                            if (down.second.isNotBlank()) {
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = down.second,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 7.dp),
+                                )
+                            }
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "UPLOAD",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = if (connected) formatBps(conn.upBps) else "—",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (connected) {
+                                "↓ ${formatBytes(conn.downBytes)}  ↑ ${formatBytes(conn.upBytes)}"
+                            } else {
+                                "No session traffic"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                SpeedSparkline(history, upHistory)
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
         if (connected) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Button(
                     onClick = { controller.disconnect() },
                     modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
+                        .weight(1.4f)
+                        .height(58.dp)
+                        .pressScale(),
+                    shape = CircleShape,
                 ) {
-                    Icon(Icons.Filled.Stop, contentDescription = null)
+                    Icon(Icons.Outlined.Stop, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Disconnect", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = if (conn.sinceMs > 0) {
+                            formatDuration(now - conn.sinceMs)
+                        } else {
+                            "Disconnect"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = FontFamily.Monospace,
+                    )
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = { controller.slow() },
                     modifier = Modifier
                         .weight(1f)
-                        .height(56.dp),
-                    shape = RoundedCornerShape(18.dp),
+                        .height(58.dp)
+                        .pressScale(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                 ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                    Icon(Icons.Outlined.Refresh, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Slow?", style = MaterialTheme.typography.titleMedium)
                 }
             }
         } else if (working) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Button(
                     onClick = {},
                     enabled = false,
                     modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
-                    shape = RoundedCornerShape(18.dp),
+                        .weight(1.4f)
+                        .height(58.dp),
+                    shape = CircleShape,
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = when (conn.phase) {
-                            ConnPhase.SCANNING -> "Scanning…"
-                            ConnPhase.STOPPING -> "Restarting…"
-                            else -> "Connecting…"
+                            ConnPhase.SCANNING -> "Scanning"
+                            ConnPhase.STOPPING -> "Restarting"
+                            else -> "Connecting"
                         },
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = { controller.disconnect() },
-                    modifier = Modifier.height(56.dp),
-                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(58.dp)
+                        .pressScale(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", style = MaterialTheme.typography.titleMedium)
                 }
             }
             if (scanning != null) {
@@ -484,24 +550,28 @@ fun DashboardScreen(controller: AppController) {
                 onClick = { controller.requestConnect() },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp),
-                shape = RoundedCornerShape(18.dp),
+                    .height(62.dp)
+                    .pressScale(),
+                shape = CircleShape,
             ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Connect", style = MaterialTheme.typography.titleLarge)
+                Text("Connect", style = MaterialTheme.typography.titleMedium)
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             TextButton(
                 onClick = { controller.requestConnect(forceScan = true) },
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             ) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(
+                    Icons.Outlined.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                )
                 Spacer(Modifier.width(6.dp))
                 Text("Rescan and connect")
             }
         }
-
         val usage by controller.usage.collectAsState()
         val usageLoading by controller.usageLoading.collectAsState()
         LaunchedEffect(Unit) { controller.refreshUsage() }
@@ -529,7 +599,7 @@ fun DashboardScreen(controller: AppController) {
                 RowItem(
                     title = "Deployment",
                     subtitle = deployment?.host ?: "None — add one in Profiles",
-                    icon = Icons.Filled.Dns,
+                    icon = Icons.Outlined.Dns,
                 )
                 InsetDivider()
                 ParamRow("Clean IP", good?.cleanIp)
@@ -547,16 +617,16 @@ fun DashboardScreen(controller: AppController) {
                 title = "Upstream",
                 subtitle = upstream?.let { "${it.name} (${it.type} ${it.host}:${it.port})" }
                     ?: "None",
-                icon = Icons.Filled.Language,
+                icon = Icons.Outlined.Language,
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(104.dp))
     }
 }
 
 @Composable
 private fun ParamRow(title: String, value: String?) {
-    RowItem(title = title, icon = Icons.Filled.Wifi) {
+    RowItem(title = title, icon = Icons.Outlined.Wifi) {
         Text(
             text = value?.ifBlank { null } ?: "Not scanned yet",
             style = MaterialTheme.typography.bodyMedium,
@@ -569,76 +639,55 @@ private fun ParamRow(title: String, value: String?) {
 }
 
 @Composable
-private fun StatCell(
-    label: String,
-    value: String,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun SpeedSparkline(history: List<Long>) {
-    val lineColor = MaterialTheme.colorScheme.primary
-    val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-    val gridColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)
+private fun SpeedSparkline(history: List<Long>, upHistory: List<Long>) {
+    val downColor = MaterialTheme.colorScheme.primary
+    val upColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp),
+            .height(72.dp),
     ) {
-        // Baseline grid.
-        for (i in 0..2) {
-            val y = size.height * i / 2f
-            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        val max = maxOf(
+            history.maxOrNull() ?: 1L,
+            upHistory.maxOrNull() ?: 1L,
+            1L,
+        ).toFloat()
+        fun series(values: List<Long>, color: Color, fill: Boolean) {
+            if (values.size < 2) return
+            val stepX = size.width / (values.size - 1).coerceAtLeast(1)
+            val points = values.mapIndexed { index, value ->
+                Offset(
+                    x = index * stepX,
+                    y = size.height - (value / max) * (size.height - 8f) - 4f,
+                )
+            }
+            val line = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                for (i in 1 until points.size) {
+                    val prev = points[i - 1]
+                    val cur = points[i]
+                    val midX = (prev.x + cur.x) / 2f
+                    cubicTo(midX, prev.y, midX, cur.y, cur.x, cur.y)
+                }
+            }
+            if (fill) {
+                val area = Path().apply {
+                    addPath(line)
+                    lineTo(points.last().x, size.height)
+                    lineTo(points.first().x, size.height)
+                    close()
+                }
+                drawPath(
+                    area,
+                    Brush.verticalGradient(
+                        listOf(color.copy(alpha = 0.16f), color.copy(alpha = 0f)),
+                    ),
+                )
+            }
+            drawPath(line, color, style = Stroke(width = 2.5f))
         }
-        if (history.size < 2) return@Canvas
-        val max = (history.maxOrNull() ?: 1L).coerceAtLeast(1L).toFloat()
-        val stepX = size.width / (history.size - 1).coerceAtLeast(1)
-        val points = history.mapIndexed { index, value ->
-            Offset(
-                x = index * stepX,
-                y = size.height - (value / max) * (size.height - 6f) - 3f,
-            )
-        }
-        val line = Path().apply {
-            moveTo(points.first().x, points.first().y)
-            points.drop(1).forEach { lineTo(it.x, it.y) }
-        }
-        val fill = Path().apply {
-            addPath(line)
-            lineTo(points.last().x, size.height)
-            lineTo(points.first().x, size.height)
-            close()
-        }
-        drawPath(fill, Brush.verticalGradient(listOf(fillColor, fillColor.copy(alpha = 0f))))
-        drawPath(line, lineColor, style = Stroke(width = 2.5f))
-        drawCircle(lineColor, radius = 3.5f, center = points.last())
+        series(upHistory, upColor, fill = false)
+        series(history, downColor, fill = true)
     }
 }
 
@@ -673,37 +722,68 @@ fun MethodsScreen(controller: AppController) {
     ) {
         BusyBanner(controller)
         SectionHeader("Connection method", modifier = Modifier.padding(top = 0.dp))
-        GroupCard {
-            Method.entries.forEachIndexed { index, m ->
-                if (index > 0) InsetDivider()
-                RowItem(
-                    title = m.title,
-                    subtitle = m.subtitle,
-                    icon = methodIcon(m),
-                    enabled = !connected || m == method,
-                    onClick = { controller.setMethod(m) },
-                ) {
-                    IconButton(
-                        onClick = { infoMethod = m },
-                        modifier = Modifier.size(36.dp),
+        // Method node cards, two-up like FlClash proxy cards.
+        Method.entries.chunked(2).forEach { rowMethods ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rowMethods.forEach { m ->
+                    val enabled = !connected || m == method
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(128.dp)
+                            .alpha(if (enabled) 1f else 0.45f)
+                            .pressScale(enabled)
+                            .clickable(
+                                enabled = enabled,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { controller.setMethod(m) },
+                        shape = SquircleShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ) {
-                        Icon(
-                            Icons.Filled.Info,
-                            contentDescription = "About ${m.title}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp),
-                        )
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconWell(methodIcon(m))
+                                Spacer(Modifier.weight(1f))
+                                IconButton(
+                                    onClick = { infoMethod = m },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Info,
+                                        contentDescription = "About ${m.title}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                SelectionBadge(selected = m == method)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = m.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = m.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    RadioButton(
-                        selected = m == method,
-                        onClick = { controller.setMethod(m) },
-                        enabled = !connected,
-                    )
                 }
+                if (rowMethods.size == 1) Spacer(Modifier.weight(1f))
             }
+            Spacer(Modifier.height(10.dp))
         }
         if (connected) {
-            Spacer(Modifier.height(8.dp))
             Text(
                 text = "Disconnect to change the method or run a scan.",
                 style = MaterialTheme.typography.bodySmall,
@@ -714,7 +794,7 @@ fun MethodsScreen(controller: AppController) {
 
         SectionHeader("Scanner")
         GroupCard(title = scanKindTitle(kind), infoText = scanKindInfo(kind)) {
-            RowItem(title = scanKindSubtitle(kind), icon = Icons.Filled.Search) {}
+            RowItem(title = scanKindSubtitle(kind), icon = Icons.Outlined.Search) {}
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -723,7 +803,7 @@ fun MethodsScreen(controller: AppController) {
                     onClick = { controller.scan(kind) },
                     enabled = scanning == null && !connected,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                 ) {
                     if (scanning == kind) {
                         CircularProgressIndicator(
@@ -733,7 +813,7 @@ fun MethodsScreen(controller: AppController) {
                         Spacer(Modifier.width(8.dp))
                         Text("Scanning…")
                     } else {
-                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Scan")
                     }
@@ -741,7 +821,7 @@ fun MethodsScreen(controller: AppController) {
                 OutlinedButton(
                     onClick = { controller.clearScan(kind) },
                     enabled = results.isNotEmpty() && scanning == null,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                 ) {
                     Text("Clear")
                 }
@@ -749,7 +829,7 @@ fun MethodsScreen(controller: AppController) {
             ScanProgress(controller, kind)
             if (results.isEmpty()) {
                 if (scanning != kind) {
-                    EmptyState("No results yet. Run a scan.", Icons.Filled.Search)
+                    EmptyState("No results yet. Run a scan.", Icons.Outlined.Search)
                 }
             } else {
                 results.forEachIndexed { index, result ->
@@ -783,7 +863,7 @@ fun MethodsScreen(controller: AppController) {
                         }
                         if (result.value == appliedValue && result.ok) {
                             Icon(
-                                Icons.Filled.Check,
+                                Icons.Outlined.Check,
                                 contentDescription = "Applied",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
@@ -795,7 +875,7 @@ fun MethodsScreen(controller: AppController) {
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(104.dp))
     }
 
     infoMethod?.let { m ->
@@ -808,6 +888,8 @@ fun MethodsScreen(controller: AppController) {
 private fun MethodInfoSheet(method: Method, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        shape = SquircleShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
@@ -816,13 +898,13 @@ private fun MethodInfoSheet(method: Method, onDismiss: () -> Unit) {
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         methodIcon(method),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Spacer(Modifier.width(14.dp))
@@ -837,11 +919,11 @@ private fun MethodInfoSheet(method: Method, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Text(methodInfo(method), style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(104.dp))
             Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text("Done")
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(104.dp))
         }
     }
 }
@@ -882,7 +964,7 @@ fun ProfilesScreen(controller: AppController) {
                 "by the VLESS methods.",
         ) {
             if (deployments.isEmpty()) {
-                EmptyState("No deployments yet.", Icons.Filled.Dns)
+                EmptyState("No deployments yet.", Icons.Outlined.Dns)
             } else {
                 deployments.forEachIndexed { index, deployment ->
                     if (index > 0) InsetDivider()
@@ -890,20 +972,17 @@ fun ProfilesScreen(controller: AppController) {
                         title = deployment.name.ifBlank { deployment.host },
                         subtitle = deployment.host +
                             if (deployment.path.isNotBlank()) "  ·  ${deployment.path}" else "",
-                        icon = Icons.Filled.Dns,
+                        icon = Icons.Outlined.Dns,
                         onClick = { controller.selectDeployment(deployment.id) },
                     ) {
                         IconButton(onClick = { controller.removeDeployment(deployment.id) }) {
                             Icon(
-                                Icons.Filled.Delete,
+                                Icons.Outlined.Delete,
                                 contentDescription = "Delete deployment",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        RadioButton(
-                            selected = deployment.id == selectedDeploymentId,
-                            onClick = { controller.selectDeployment(deployment.id) },
-                        )
+                        SelectionBadge(selected = deployment.id == selectedDeploymentId)
                     }
                 }
             }
@@ -914,17 +993,17 @@ fun ProfilesScreen(controller: AppController) {
                 Button(
                     onClick = { showDeploy = true },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                 ) {
-                    Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Deploy worker")
                 }
                 OutlinedButton(
                     onClick = { showManualDeployment = true },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Manual")
                 }
@@ -956,20 +1035,17 @@ fun ProfilesScreen(controller: AppController) {
             RowItem(
                 title = "None",
                 subtitle = "Direct exit, no upstream",
-                icon = Icons.Filled.Language,
+                icon = Icons.Outlined.Language,
                 onClick = { controller.selectUpstream("") },
             ) {
-                RadioButton(
-                    selected = selectedUpstreamId.isEmpty(),
-                    onClick = { controller.selectUpstream("") },
-                )
+                SelectionBadge(selected = selectedUpstreamId.isEmpty())
             }
             upstreams.forEach { upstream ->
                 InsetDivider()
                 RowItem(
                     title = upstream.name.ifBlank { upstream.host },
                     subtitle = "${upstream.type}  ·  ${upstream.host}:${upstream.port}",
-                    icon = Icons.Filled.Security,
+                    icon = Icons.Outlined.Security,
                     onClick = { controller.selectUpstream(upstream.id) },
                 ) {
                     IconButton(
@@ -979,22 +1055,19 @@ fun ProfilesScreen(controller: AppController) {
                         },
                     ) {
                         Icon(
-                            Icons.Filled.Edit,
+                            Icons.Outlined.Edit,
                             contentDescription = "Edit upstream",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     IconButton(onClick = { controller.removeUpstream(upstream.id) }) {
                         Icon(
-                            Icons.Filled.Delete,
+                            Icons.Outlined.Delete,
                             contentDescription = "Delete upstream",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    RadioButton(
-                        selected = upstream.id == selectedUpstreamId,
-                        onClick = { controller.selectUpstream(upstream.id) },
-                    )
+                    SelectionBadge(selected = upstream.id == selectedUpstreamId)
                 }
             }
             Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -1003,15 +1076,15 @@ fun ProfilesScreen(controller: AppController) {
                         editingUpstream = null
                         showUpstreamSheet = true
                     },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Add upstream")
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(104.dp))
     }
 
     if (showDeploy) {
@@ -1062,6 +1135,14 @@ private fun SheetField(
         onValueChange = onValueChange,
         label = { Text(label) },
         singleLine = true,
+        shape = SquircleShape(16.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
         modifier = modifier.fillMaxWidth(),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         visualTransformation = if (password && !visible) {
@@ -1073,7 +1154,7 @@ private fun SheetField(
             {
                 IconButton(onClick = { visible = !visible }) {
                     Icon(
-                        if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                         contentDescription = if (visible) "Hide" else "Show",
                     )
                 }
@@ -1103,6 +1184,8 @@ private fun DeploySheet(controller: AppController, onDismiss: () -> Unit) {
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        shape = SquircleShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -1156,7 +1239,7 @@ private fun DeploySheet(controller: AppController, onDismiss: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CircleShape,
                 ) {
                     if (loading) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -1175,15 +1258,12 @@ private fun DeploySheet(controller: AppController, onDismiss: () -> Unit) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(SquircleShape(16.dp))
                             .clickable { selectedAccount = account }
                             .padding(horizontal = 8.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(
-                            selected = account == selectedAccount,
-                            onClick = { selectedAccount = account },
-                        )
+                        SelectionBadge(selected = account == selectedAccount)
                         Spacer(Modifier.width(6.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(account.name, style = MaterialTheme.typography.bodyLarge)
@@ -1209,14 +1289,14 @@ private fun DeploySheet(controller: AppController, onDismiss: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CircleShape,
                 ) {
-                    Icon(Icons.Filled.CloudUpload, contentDescription = null)
+                    Icon(Icons.Outlined.CloudUpload, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Deploy to this account")
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(104.dp))
         }
     }
 }
@@ -1232,6 +1312,8 @@ private fun ManualDeploymentSheet(controller: AppController, onDismiss: () -> Un
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        shape = SquircleShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -1286,11 +1368,11 @@ private fun ManualDeploymentSheet(controller: AppController, onDismiss: () -> Un
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = CircleShape,
             ) {
                 Text("Add and select")
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(104.dp))
         }
     }
 }
@@ -1330,6 +1412,8 @@ private fun UpstreamSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        shape = SquircleShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -1359,7 +1443,7 @@ private fun UpstreamSheet(
                     }
                 },
                 enabled = link.isNotBlank(),
-                shape = RoundedCornerShape(14.dp),
+                shape = CircleShape,
             ) {
                 Text("Import from link")
             }
@@ -1373,6 +1457,14 @@ private fun UpstreamSheet(
                         shape = SegmentedButtonDefaults.itemShape(
                             index = index,
                             count = UpstreamType.entries.size,
+                        ),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.primary,
+                            activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                            inactiveContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            activeBorderColor = Color.Transparent,
+                            inactiveBorderColor = Color.Transparent,
                         ),
                     ) {
                         Text(t.name)
@@ -1395,7 +1487,7 @@ private fun UpstreamSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("TLS", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Switch(checked = tls, onCheckedChange = { tls = it })
+                    IosSwitch(checked = tls, onCheckedChange = { tls = it })
                 }
                 Spacer(Modifier.height(12.dp))
             } else {
@@ -1444,11 +1536,11 @@ private fun UpstreamSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = CircleShape,
             ) {
                 Text(if (existing == null) "Add and select" else "Save")
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(104.dp))
         }
     }
 }
@@ -1492,18 +1584,18 @@ fun LogsScreen(controller: AppController) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 label = { Text("Search logs") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
                         IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear search")
                         }
                     }
                 } else {
@@ -1511,7 +1603,13 @@ fun LogsScreen(controller: AppController) {
                 },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
+                shape = CircleShape,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
             )
             Spacer(Modifier.width(6.dp))
             IconButton(
@@ -1525,7 +1623,7 @@ fun LogsScreen(controller: AppController) {
                 enabled = logs.isNotEmpty(),
             ) {
                 Icon(
-                    if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                    if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                     contentDescription = "Copy all logs",
                 )
             }
@@ -1533,7 +1631,7 @@ fun LogsScreen(controller: AppController) {
                 onClick = { controller.clearLogs() },
                 enabled = logs.isNotEmpty(),
             ) {
-                Icon(Icons.Filled.Delete, contentDescription = "Clear logs")
+                Icon(Icons.Outlined.Delete, contentDescription = "Clear logs")
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -1553,7 +1651,7 @@ fun LogsScreen(controller: AppController) {
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            shape = RoundedCornerShape(24.dp),
+            shape = SquircleShape(24.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             ),
@@ -1561,7 +1659,7 @@ fun LogsScreen(controller: AppController) {
             if (filtered.isEmpty()) {
                 EmptyState(
                     if (logs.isEmpty()) "No logs yet." else "No lines match the search.",
-                    Icons.Filled.Search,
+                    Icons.Outlined.Search,
                 )
             } else {
                 LazyColumn(
@@ -1646,6 +1744,14 @@ fun SettingsScreen(controller: AppController) {
                                 index = index,
                                 count = modes.size,
                             ),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = MaterialTheme.colorScheme.primary,
+                                activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                                inactiveContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                activeBorderColor = Color.Transparent,
+                                inactiveBorderColor = Color.Transparent,
+                            ),
                         ) {
                             Text(label)
                         }
@@ -1716,7 +1822,13 @@ fun SettingsScreen(controller: AppController) {
                         placeholder = { Text("Auto") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = SquircleShape(16.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
                     )
                     Spacer(Modifier.width(10.dp))
                     FilledTonalButton(
@@ -1727,7 +1839,7 @@ fun SettingsScreen(controller: AppController) {
                             controller.showMessage("Psiphon region saved")
                         },
                         enabled = regionDraft.trim() != settings.psiphonRegion,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CircleShape,
                     ) {
                         Text("Save")
                     }
@@ -1808,11 +1920,11 @@ fun SettingsScreen(controller: AppController) {
                 "core means that method cannot start.",
         ) {
             if (cores.isEmpty()) {
-                EmptyState("Core status unavailable.", Icons.Filled.Security)
+                EmptyState("Core status unavailable.", Icons.Outlined.Security)
             } else {
                 cores.entries.toList().forEachIndexed { index, (name, present) ->
                     if (index > 0) InsetDivider()
-                    RowItem(title = name, icon = Icons.Filled.Security) {
+                    RowItem(title = name, icon = Icons.Outlined.Security) {
                         Text(
                             text = if (present) "Available" else "Missing",
                             style = MaterialTheme.typography.labelLarge,
@@ -1829,9 +1941,9 @@ fun SettingsScreen(controller: AppController) {
             Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 OutlinedButton(
                     onClick = { cores = controller.coresStatus() },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                 ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Refresh")
                 }
@@ -1842,8 +1954,8 @@ fun SettingsScreen(controller: AppController) {
         GroupCard {
             RowItem(
                 title = "Styx",
-                subtitle = "Version 0.1.0",
-                icon = Icons.Filled.VpnKey,
+                subtitle = "Version 0.2.0",
+                icon = Icons.Outlined.VpnKey,
             ) {
                 InfoButton(
                     "Styx connects through your own Cloudflare Worker (VLESS), " +
@@ -1858,10 +1970,10 @@ fun SettingsScreen(controller: AppController) {
             RowItem(
                 title = "Methods",
                 subtitle = Method.entries.joinToString(", ") { it.title },
-                icon = Icons.Filled.Language,
+                icon = Icons.Outlined.Language,
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(104.dp))
     }
 }
 
@@ -1879,7 +1991,7 @@ fun WorkerUsageCard(
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Speed, contentDescription = null,
+                Icon(Icons.Outlined.Speed, contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1894,7 +2006,7 @@ fun WorkerUsageCard(
                     if (loading) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh usage")
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh usage")
                     }
                 }
             }
@@ -1937,7 +2049,7 @@ fun WorkerUsageCard(
                     LinearProgressIndicator(
                         progress = { usage.fraction },
                         modifier = Modifier.fillMaxWidth().height(8.dp)
-                            .clip(RoundedCornerShape(4.dp)),
+                            .clip(SquircleShape(4.dp)),
                         color = barColor,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -1972,7 +2084,7 @@ fun WorkerUsageCard(
                                     Box(
                                         modifier = Modifier.fillMaxWidth()
                                             .height((6 + 38 * v / maxDay).toInt().dp)
-                                            .clip(RoundedCornerShape(4.dp))
+                                            .clip(SquircleShape(4.dp))
                                             .background(
                                                 if (i == 6) barColor
                                                 else MaterialTheme.colorScheme.surfaceVariant,

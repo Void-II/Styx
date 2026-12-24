@@ -117,7 +117,7 @@ object Deploy {
                 val scriptName = "styx-" + randSuffix(6)
                 val uuid = UUID.randomUUID().toString()
                 val path = "/ws/" + randSuffix(16)
-                val script = WorkerScript.generate(uuid, path)
+                val script = WorkerScript.generate(uuid, path) // obfuscated per deploy
                 val metadata = jobj(
                     "main_module" to "worker.js",
                     "compatibility_date" to "2025-01-01",

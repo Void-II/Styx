@@ -12,9 +12,9 @@ android {
         applicationId = "com.styx.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
-        // Cores are fetched for arm64 only in v0.1.0 (scripts/fetch-cores.sh).
+        versionCode = 2
+        versionName = "0.2.0"
+        // Cores are fetched for arm64 only (scripts/fetch-cores.sh).
         ndk { abiFilters += "arm64-v8a" }
     }
 

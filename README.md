@@ -1,7 +1,10 @@
 # Styx
 
-Standalone Android VPN (Kotlin + Jetpack Compose, Material 3, FlClash-style UI
-recreated natively — no Flutter fork, no FlClash code). Version 0.1.0,
+Standalone Android VPN (Kotlin + Jetpack Compose). UI follows the current
+FlClash/prism_ui design language recreated originally — floating glass dock,
+continuous squircle corners, tone-level surfaces, iOS type scale, check-badge
+selection, snapping sheets, no ripple; no Flutter fork, no FlClash code.
+Version 0.2.0,
 package `com.styx.app`, arm64-v8a only.
 
 ## Methods
@@ -49,7 +52,11 @@ amber ≤1000 ms, red >1000 ms) and Clear.
 Fully automated from the app with a Cloudflare API token: verify token, list
 accounts, read the workers.dev subdomain, upload a generated slim
 VLESS-over-WS worker (single UUID + path baked in, direct outbound only, no
-KV, no admin password), enable the subdomain route. The token is stored
+KV, no admin password), enable the subdomain route. The deployed script is
+obfuscated per deploy by the app's own generator: random identifier names,
+XOR-encoded string table (no readable UUID, WS path or protocol strings),
+shuffled helpers and dead branches — every deployment's script looks
+different with identical semantics. The token is stored
 encrypted with an Android Keystore AES-256-GCM key; upstream passwords too.
 
 Token permissions:
@@ -97,7 +104,7 @@ unit tests, builds the debug APK, and uploads the `styx-debug-apk` artifact.
 Note: if the GitHub App lacks workflows-write permission, the workflow file
 must be pasted manually in the GitHub UI once.
 
-## What to test on device (v0.1.0)
+## What to test on device (v0.2.0)
 
 1. Install the APK (arm64), grant VPN permission.
 2. Profiles → Deploy worker with a Cloudflare token (Workers Scripts: Edit +
@@ -109,7 +116,7 @@ must be pasted manually in the GitHub UI once.
 6. Add an upstream proxy (SOCKS5/HTTP/VLESS link), select it, reconnect.
 7. Background the app / lock the phone; disconnect from the notification.
 
-## Known limits (v0.1.0)
+## Known limits (v0.2.0)
 
 - arm64-v8a only. IPv4 TUN only (no IPv6 route yet).
 - No live tunnel has been exercised yet — cores are wired and compiled, but

@@ -28,7 +28,7 @@ class JsonTest {
 
     @Test
     fun workerScriptBakesIdentity() {
-        val js = WorkerScript.generate("123e4567-e89b-12d3-a456-426614174000", "/ws/abc123")
+        val js = WorkerScript.generatePlain("123e4567-e89b-12d3-a456-426614174000", "/ws/abc123")
         assertTrue(js.contains("123e4567-e89b-12d3-a456-426614174000"))
         assertTrue(js.contains("/ws/abc123"))
         assertTrue(js.contains("cloudflare:sockets"))
