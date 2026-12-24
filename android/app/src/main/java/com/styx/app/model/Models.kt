@@ -1,0 +1,98 @@
+package com.styx.app.model
+
+/** Connection methods. Psiphon variants chain Psiphon over the method under it. */
+enum class Method(val id: String, val title: String, val subtitle: String) {
+    VLESS("vless", "VLESS", "Worker over WebSocket + TLS"),
+    PSIPHON_VLESS("psiphon-vless", "Psiphon over VLESS", "Psiphon chained through the worker"),
+    WARP_WG("warp-wg", "WARP WireGuard", "Aether core, WireGuard transport"),
+    WARP_MASQUE("warp-masque", "WARP MASQUE", "Aether core, MASQUE transport"),
+    PSIPHON_WARP("psiphon-warp", "Psiphon over WARP", "Psiphon chained through WARP");
+
+    val needsWorker get() = this == VLESS || this == PSIPHON_VLESS
+    val needsWarp get() = this == WARP_WG || this == WARP_MASQUE || this == PSIPHON_WARP
+    val needsPsiphon get() = this == PSIPHON_VLESS || this == PSIPHON_WARP
+
+    companion object {
+        fun fromId(id: String?) = entries.firstOrNull { it.id == id } ?: VLESS
+    }
+}
+
+enum class UpstreamType { SOCKS5, HTTP, VLESS }
+
+/** Upstream proxy managed in the app (never in the worker). */
+data class Upstream(
+    val id: String,
+    val name: String,
+    val type: UpstreamType,
+    val host: String,
+    val port: Int,
+    val user: String = "",
+    val pass: String = "",
+    // VLESS-only fields
+    val uuid: String = "",
+    val path: String = "/",
+    val sni: String = "",
+    val tls: Boolean = true,
+)
+
+data class Deployment(
+    val id: String,
+    val name: String,
+    val host: String,          // e.g. styx-ab12cd.myacct.workers.dev
+    val uuid: String,
+    val path: String,          // e.g. /ws/ab12cd34
+    val accountId: String = "", // empty for manually added
+    val scriptName: String = "",
+    val createdAt: Long = 0L,
+)
+
+enum class ScanKind { CLEAN_IP, WARP_ENDPOINT, MASQUE_SNI }
+
+data class ScanResult(
+    val kind: ScanKind,
+    val value: String,        // ip, ip:port, or sni hostname
+    val ms: Long,             // -1 = failed
+    val detail: String = "",
+    val at: Long = 0L,
+) {
+    val ok get() = ms >= 0
+}
+
+/** Last known-good parameters per method, reused before rescanning. */
+data class LastGood(
+    val method: Method,
+    val cleanIp: String = "",
+    val warpEndpoint: String = "", // ip:port
+    val masqueSni: String = "",
+    val deploymentId: String = "",
+    val upstreamId: String = "",
+    val at: Long = 0L,
+)
+
+data class AppSettings(
+    val themeMode: String = "system", // system | light | dark
+    val dynamicColor: Boolean = true,
+    val amoled: Boolean = false,
+    val fragment: Boolean = false,
+    val masqueHttp2: Boolean = false,
+    val psiphonRegion: String = "",
+    val scanCount: Int = 60,
+    val scanConcurrency: Int = 16,
+    val autoConnect: Boolean = false,
+)
+
+enum class ConnPhase { IDLE, SCANNING, CONNECTING, CONNECTED, STOPPING, FAILED }
+
+data class ConnState(
+    val phase: ConnPhase = ConnPhase.IDLE,
+    val method: Method = Method.VLESS,
+    val message: String = "",
+    val sinceMs: Long = 0L,
+    val upBytes: Long = 0L,
+    val downBytes: Long = 0L,
+    val upBps: Long = 0L,
+    val downBps: Long = 0L,
+    val exitInfo: String = "",
+)
+
+data class LogLine(val at: Long, val tag: String, val text: String)

@@ -1,0 +1,1994 @@
+package com.styx.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.styx.app.core.Deploy
+import com.styx.app.core.CfAccount
+import com.styx.app.model.ConnPhase
+import com.styx.app.model.Deployment
+import com.styx.app.model.Method
+import com.styx.app.model.ScanKind
+import com.styx.app.core.WorkerUsage
+import com.styx.app.core.msUntilUtcMidnight
+import com.styx.app.model.Upstream
+import com.styx.app.model.UpstreamType
+import com.styx.app.state.AppController
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// ---------------------------------------------------------------------------
+// Formatting helpers
+// ---------------------------------------------------------------------------
+
+internal fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return "%.1f KB".format(Locale.US, kb)
+    val mb = kb / 1024.0
+    if (mb < 1024) return "%.1f MB".format(Locale.US, mb)
+    return "%.2f GB".format(Locale.US, mb / 1024.0)
+}
+
+internal fun formatBps(bps: Long): String {
+    if (bps < 1000) return "$bps bps"
+    val kb = bps / 1000.0
+    if (kb < 1000) return "%.1f Kbps".format(Locale.US, kb)
+    val mb = kb / 1000.0
+    if (mb < 1000) return "%.2f Mbps".format(Locale.US, mb)
+    return "%.2f Gbps".format(Locale.US, mb / 1000.0)
+}
+
+internal fun formatDuration(ms: Long): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+}
+
+private fun methodIcon(method: Method): ImageVector = when (method) {
+    Method.VLESS -> Icons.Filled.VpnKey
+    Method.PSIPHON_VLESS -> Icons.Filled.Security
+    Method.WARP_WG -> Icons.Filled.Wifi
+    Method.WARP_MASQUE -> Icons.Filled.Language
+    Method.PSIPHON_WARP -> Icons.Filled.Security
+}
+
+private fun methodInfo(method: Method): String = when (method) {
+    Method.VLESS ->
+        "Traffic goes through your own Cloudflare Worker over WebSocket + TLS. " +
+            "A clean Cloudflare IP is scanned and dialled directly while the worker " +
+            "hostname stays in the SNI and Host, so the connection looks like ordinary " +
+            "HTTPS to Cloudflare. Needs a deployment from Profiles."
+    Method.PSIPHON_VLESS ->
+        "Psiphon runs on top of the VLESS worker tunnel. The worker carries the " +
+            "Psiphon connection, which then provides the exit. Slower to start, but " +
+            "the exit is Psiphon's network instead of Cloudflare's."
+    Method.WARP_WG ->
+        "Cloudflare WARP through the Aether core using WireGuard. Endpoints are " +
+            "scanned for the fastest reachable WARP address. No worker needed."
+    Method.WARP_MASQUE ->
+        "Cloudflare WARP through the Aether core using MASQUE (HTTP/3, or HTTP/2 " +
+            "if enabled in Settings). The SNI presented to the endpoint is scanned " +
+            "for one that passes. No worker needed."
+    Method.PSIPHON_WARP ->
+        "Psiphon runs on top of the WARP WireGuard tunnel. WARP carries the " +
+            "Psiphon connection, which then provides the exit."
+}
+
+private fun scanKindTitle(kind: ScanKind): String = when (kind) {
+    ScanKind.CLEAN_IP -> "Clean IP scanner"
+    ScanKind.WARP_ENDPOINT -> "WARP endpoint scanner"
+    ScanKind.MASQUE_SNI -> "MASQUE SNI scanner"
+}
+
+private fun scanKindSubtitle(kind: ScanKind): String = when (kind) {
+    ScanKind.CLEAN_IP -> "Cloudflare IPs that answer for your worker"
+    ScanKind.WARP_ENDPOINT -> "Reachable WARP WireGuard endpoints"
+    ScanKind.MASQUE_SNI -> "SNI hostnames that pass to the MASQUE endpoint"
+}
+
+private fun scanKindInfo(kind: ScanKind): String = when (kind) {
+    ScanKind.CLEAN_IP ->
+        "Probes candidate Cloudflare IPs with your worker hostname in the TLS SNI " +
+            "and keeps the ones that answer fastest. Tap a result to apply it; the " +
+            "next connect uses it directly instead of scanning again."
+    ScanKind.WARP_ENDPOINT ->
+        "Probes candidate WARP endpoint addresses and keeps the fastest reachable " +
+            "ones. Tap a result to apply it; the next connect uses it directly " +
+            "instead of scanning again."
+    ScanKind.MASQUE_SNI ->
+        "Probes candidate SNI hostnames against the MASQUE endpoint and keeps the " +
+            "ones that pass fastest. Tap a result to apply it; the next connect " +
+            "uses it directly instead of scanning again."
+}
+
+@Composable
+private fun BusyBanner(controller: AppController) {
+    val busy by controller.busyMessage.collectAsState()
+    val message = busy ?: return
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 14.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { controller.clearBusyMessage() }) {
+                Icon(Icons.Filled.Close, contentDescription = "Dismiss")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanProgress(controller: AppController, kind: ScanKind) {
+    val scanning by controller.scanning.collectAsState()
+    val progress by controller.scanProgress.collectAsState()
+    if (scanning != kind) return
+    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+        val p = progress
+        if (p != null && p.second > 0) {
+            LinearProgressIndicator(
+                progress = { (p.first.toFloat() / p.second).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Scanned ${p.first} of ${p.second}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = FontFamily.Monospace,
+            )
+        } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard
+// ---------------------------------------------------------------------------
+
+@Composable
+fun DashboardScreen(controller: AppController) {
+    val conn by controller.conn.collectAsState()
+    val method by controller.method.collectAsState()
+    val deployments by controller.deployments.collectAsState()
+    val upstreams by controller.upstreams.collectAsState()
+    val selectedDeploymentId by controller.selectedDeploymentId.collectAsState()
+    val selectedUpstreamId by controller.selectedUpstreamId.collectAsState()
+    val lastGood by controller.lastGood.collectAsState()
+    val scanning by controller.scanning.collectAsState()
+
+    val connected = conn.phase == ConnPhase.CONNECTED
+    val working = conn.phase == ConnPhase.CONNECTING ||
+        conn.phase == ConnPhase.SCANNING || conn.phase == ConnPhase.STOPPING
+
+    // Recent download speed history for the sparkline.
+    val history = remember { mutableStateListOf<Long>() }
+    LaunchedEffect(connected) {
+        if (connected) {
+            while (true) {
+                history.add(controller.conn.value.downBps)
+                while (history.size > 40) history.removeAt(0)
+                delay(1_000)
+            }
+        } else if (controller.conn.value.phase == ConnPhase.IDLE) {
+            history.clear()
+        }
+    }
+
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(connected) {
+        while (connected) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+
+    val deployment = deployments.firstOrNull { it.id == selectedDeploymentId }
+        ?: deployments.firstOrNull()
+    val upstream = upstreams.firstOrNull { it.id == selectedUpstreamId }
+    val good = lastGood[method]
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        BusyBanner(controller)
+
+        // Hero status card.
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            ),
+        ) {
+            Column(modifier = Modifier.padding(22.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when (conn.phase) {
+                                    ConnPhase.CONNECTED -> MaterialTheme.colorScheme.primary
+                                    ConnPhase.FAILED -> MaterialTheme.colorScheme.error
+                                    ConnPhase.IDLE -> MaterialTheme.colorScheme.outline
+                                    else -> MaterialTheme.colorScheme.tertiary
+                                },
+                            ),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = when (conn.phase) {
+                            ConnPhase.IDLE -> "Not connected"
+                            ConnPhase.SCANNING -> "Scanning"
+                            ConnPhase.CONNECTING -> "Connecting"
+                            ConnPhase.CONNECTED -> "Connected"
+                            ConnPhase.STOPPING -> "Restarting"
+                            ConnPhase.FAILED -> "Connection failed"
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = method.title + "  ·  " + method.subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                )
+                if (conn.message.isNotBlank() && conn.phase != ConnPhase.CONNECTED) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = conn.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (conn.phase == ConnPhase.FAILED) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        },
+                    )
+                }
+                if (connected && conn.exitInfo.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = conn.exitInfo,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                SpeedSparkline(history)
+                Spacer(Modifier.height(14.dp))
+
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    StatCell(
+                        label = "Download",
+                        value = if (connected) formatBps(conn.downBps) else "—",
+                        icon = Icons.Filled.ArrowDownward,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCell(
+                        label = "Upload",
+                        value = if (connected) formatBps(conn.upBps) else "—",
+                        icon = Icons.Filled.ArrowUpward,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCell(
+                        label = "Session",
+                        value = if (connected && conn.sinceMs > 0) {
+                            formatDuration(now - conn.sinceMs)
+                        } else {
+                            "—"
+                        },
+                        icon = Icons.Filled.Speed,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (connected) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Total  ↓ ${formatBytes(conn.downBytes)}   ↑ ${formatBytes(conn.upBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        if (connected) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = { controller.disconnect() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                ) {
+                    Icon(Icons.Filled.Stop, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Disconnect", style = MaterialTheme.typography.titleMedium)
+                }
+                OutlinedButton(
+                    onClick = { controller.slow() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Slow?", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        } else if (working) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = when (conn.phase) {
+                            ConnPhase.SCANNING -> "Scanning…"
+                            ConnPhase.STOPPING -> "Restarting…"
+                            else -> "Connecting…"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { controller.disconnect() },
+                    modifier = Modifier.height(56.dp),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Text("Cancel")
+                }
+            }
+            if (scanning != null) {
+                Spacer(Modifier.height(10.dp))
+                ScanProgress(controller, scanning!!)
+            }
+        } else {
+            Button(
+                onClick = { controller.requestConnect() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp),
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Connect", style = MaterialTheme.typography.titleLarge)
+            }
+            Spacer(Modifier.height(6.dp))
+            TextButton(
+                onClick = { controller.requestConnect(forceScan = true) },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Rescan and connect")
+            }
+        }
+
+        val usage by controller.usage.collectAsState()
+        val usageLoading by controller.usageLoading.collectAsState()
+        LaunchedEffect(Unit) { controller.refreshUsage() }
+        if (deployment != null && deployment.accountId.isNotBlank() &&
+            deployment.scriptName.isNotBlank()
+        ) {
+            SectionHeader("Worker usage")
+            WorkerUsageCard(
+                deployment = deployment,
+                usage = usage[deployment.scriptName],
+                loading = usageLoading,
+                onRefresh = { controller.refreshUsage() },
+            )
+        }
+
+        SectionHeader("Current setup")
+        GroupCard {
+            RowItem(
+                title = "Method",
+                subtitle = method.title,
+                icon = methodIcon(method),
+            )
+            InsetDivider()
+            if (method.needsWorker) {
+                RowItem(
+                    title = "Deployment",
+                    subtitle = deployment?.host ?: "None — add one in Profiles",
+                    icon = Icons.Filled.Dns,
+                )
+                InsetDivider()
+                ParamRow("Clean IP", good?.cleanIp)
+            }
+            if (method == Method.WARP_WG || method == Method.PSIPHON_WARP) {
+                ParamRow("WARP endpoint", good?.warpEndpoint)
+            }
+            if (method == Method.WARP_MASQUE) {
+                ParamRow("MASQUE SNI", good?.masqueSni)
+                InsetDivider()
+                ParamRow("WARP endpoint", good?.warpEndpoint)
+            }
+            InsetDivider()
+            RowItem(
+                title = "Upstream",
+                subtitle = upstream?.let { "${it.name} (${it.type} ${it.host}:${it.port})" }
+                    ?: "None",
+                icon = Icons.Filled.Language,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun ParamRow(title: String, value: String?) {
+    RowItem(title = title, icon = Icons.Filled.Wifi) {
+        Text(
+            text = value?.ifBlank { null } ?: "Not scanned yet",
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StatCell(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SpeedSparkline(history: List<Long>) {
+    val lineColor = MaterialTheme.colorScheme.primary
+    val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+    val gridColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp),
+    ) {
+        // Baseline grid.
+        for (i in 0..2) {
+            val y = size.height * i / 2f
+            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        }
+        if (history.size < 2) return@Canvas
+        val max = (history.maxOrNull() ?: 1L).coerceAtLeast(1L).toFloat()
+        val stepX = size.width / (history.size - 1).coerceAtLeast(1)
+        val points = history.mapIndexed { index, value ->
+            Offset(
+                x = index * stepX,
+                y = size.height - (value / max) * (size.height - 6f) - 3f,
+            )
+        }
+        val line = Path().apply {
+            moveTo(points.first().x, points.first().y)
+            points.drop(1).forEach { lineTo(it.x, it.y) }
+        }
+        val fill = Path().apply {
+            addPath(line)
+            lineTo(points.last().x, size.height)
+            lineTo(points.first().x, size.height)
+            close()
+        }
+        drawPath(fill, Brush.verticalGradient(listOf(fillColor, fillColor.copy(alpha = 0f))))
+        drawPath(line, lineColor, style = Stroke(width = 2.5f))
+        drawCircle(lineColor, radius = 3.5f, center = points.last())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Methods
+// ---------------------------------------------------------------------------
+
+@Composable
+fun MethodsScreen(controller: AppController) {
+    val method by controller.method.collectAsState()
+    val conn by controller.conn.collectAsState()
+    val scanResults by controller.scanResults.collectAsState()
+    val scanning by controller.scanning.collectAsState()
+    val lastGood by controller.lastGood.collectAsState()
+    var infoMethod by remember { mutableStateOf<Method?>(null) }
+
+    val connected = conn.phase == ConnPhase.CONNECTED || conn.phase == ConnPhase.CONNECTING
+    val kind = controller.scanKindFor(method)
+    val results = scanResults[kind].orEmpty()
+    val good = lastGood[method]
+    val appliedValue = when (kind) {
+        ScanKind.CLEAN_IP -> good?.cleanIp
+        ScanKind.WARP_ENDPOINT -> good?.warpEndpoint
+        ScanKind.MASQUE_SNI -> good?.masqueSni
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        BusyBanner(controller)
+        SectionHeader("Connection method", modifier = Modifier.padding(top = 0.dp))
+        GroupCard {
+            Method.entries.forEachIndexed { index, m ->
+                if (index > 0) InsetDivider()
+                RowItem(
+                    title = m.title,
+                    subtitle = m.subtitle,
+                    icon = methodIcon(m),
+                    enabled = !connected || m == method,
+                    onClick = { controller.setMethod(m) },
+                ) {
+                    IconButton(
+                        onClick = { infoMethod = m },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Info,
+                            contentDescription = "About ${m.title}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    RadioButton(
+                        selected = m == method,
+                        onClick = { controller.setMethod(m) },
+                        enabled = !connected,
+                    )
+                }
+            }
+        }
+        if (connected) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Disconnect to change the method or run a scan.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+
+        SectionHeader("Scanner")
+        GroupCard(title = scanKindTitle(kind), infoText = scanKindInfo(kind)) {
+            RowItem(title = scanKindSubtitle(kind), icon = Icons.Filled.Search) {}
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = { controller.scan(kind) },
+                    enabled = scanning == null && !connected,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    if (scanning == kind) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Scanning…")
+                    } else {
+                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Scan")
+                    }
+                }
+                OutlinedButton(
+                    onClick = { controller.clearScan(kind) },
+                    enabled = results.isNotEmpty() && scanning == null,
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("Clear")
+                }
+            }
+            ScanProgress(controller, kind)
+            if (results.isEmpty()) {
+                if (scanning != kind) {
+                    EmptyState("No results yet. Run a scan.", Icons.Filled.Search)
+                }
+            } else {
+                results.forEachIndexed { index, result ->
+                    if (index > 0) InsetDivider(startIndent = 20)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = result.ok) {
+                                controller.applyScanResult(result)
+                            }
+                            .padding(horizontal = 20.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = result.value,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (result.detail.isNotBlank()) {
+                                Text(
+                                    text = result.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (result.value == appliedValue && result.ok) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = "Applied",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        PingTag(result.ms)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+
+    infoMethod?.let { m ->
+        MethodInfoSheet(method = m, onDismiss = { infoMethod = null })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MethodInfoSheet(method: Method, onDismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        methodIcon(method),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(method.title, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        method.subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(methodInfo(method), style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(24.dp))
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text("Done")
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Profiles
+// ---------------------------------------------------------------------------
+
+@Composable
+fun ProfilesScreen(controller: AppController) {
+    val deployments by controller.deployments.collectAsState()
+    val upstreams by controller.upstreams.collectAsState()
+    val selectedDeploymentId by controller.selectedDeploymentId.collectAsState()
+    val selectedUpstreamId by controller.selectedUpstreamId.collectAsState()
+
+    var showDeploy by remember { mutableStateOf(false) }
+    var showManualDeployment by remember { mutableStateOf(false) }
+    var showUpstreamSheet by remember { mutableStateOf(false) }
+    var editingUpstream by remember { mutableStateOf<Upstream?>(null) }
+
+    val usage by controller.usage.collectAsState()
+    val usageLoading by controller.usageLoading.collectAsState()
+    LaunchedEffect(Unit) { controller.refreshUsage() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        BusyBanner(controller)
+
+        SectionHeader("Deployments", modifier = Modifier.padding(top = 0.dp))
+        GroupCard(
+            infoText = "A deployment is your own Cloudflare Worker that carries the " +
+                "VLESS tunnel. Deploy one automatically with a Cloudflare API token, " +
+                "or add an existing worker manually. The selected deployment is used " +
+                "by the VLESS methods.",
+        ) {
+            if (deployments.isEmpty()) {
+                EmptyState("No deployments yet.", Icons.Filled.Dns)
+            } else {
+                deployments.forEachIndexed { index, deployment ->
+                    if (index > 0) InsetDivider()
+                    RowItem(
+                        title = deployment.name.ifBlank { deployment.host },
+                        subtitle = deployment.host +
+                            if (deployment.path.isNotBlank()) "  ·  ${deployment.path}" else "",
+                        icon = Icons.Filled.Dns,
+                        onClick = { controller.selectDeployment(deployment.id) },
+                    ) {
+                        IconButton(onClick = { controller.removeDeployment(deployment.id) }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Delete deployment",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        RadioButton(
+                            selected = deployment.id == selectedDeploymentId,
+                            onClick = { controller.selectDeployment(deployment.id) },
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = { showDeploy = true },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Deploy worker")
+                }
+                OutlinedButton(
+                    onClick = { showManualDeployment = true },
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Manual")
+                }
+            }
+        }
+
+        val deployedWorkers = deployments.filter {
+            it.accountId.isNotBlank() && it.scriptName.isNotBlank()
+        }
+        if (deployedWorkers.isNotEmpty()) {
+            SectionHeader("Worker usage")
+            deployedWorkers.forEach { deployment ->
+                WorkerUsageCard(
+                    deployment = deployment,
+                    usage = usage[deployment.scriptName],
+                    loading = usageLoading,
+                    onRefresh = { controller.refreshUsage() },
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        SectionHeader("Upstream proxies")
+        GroupCard(
+            infoText = "An optional proxy chained after the tunnel: traffic exits " +
+                "through the upstream instead of directly. Upstreams live only in " +
+                "the app, never in the worker. Pick None for a direct exit.",
+        ) {
+            RowItem(
+                title = "None",
+                subtitle = "Direct exit, no upstream",
+                icon = Icons.Filled.Language,
+                onClick = { controller.selectUpstream("") },
+            ) {
+                RadioButton(
+                    selected = selectedUpstreamId.isEmpty(),
+                    onClick = { controller.selectUpstream("") },
+                )
+            }
+            upstreams.forEach { upstream ->
+                InsetDivider()
+                RowItem(
+                    title = upstream.name.ifBlank { upstream.host },
+                    subtitle = "${upstream.type}  ·  ${upstream.host}:${upstream.port}",
+                    icon = Icons.Filled.Security,
+                    onClick = { controller.selectUpstream(upstream.id) },
+                ) {
+                    IconButton(
+                        onClick = {
+                            editingUpstream = upstream
+                            showUpstreamSheet = true
+                        },
+                    ) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "Edit upstream",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { controller.removeUpstream(upstream.id) }) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "Delete upstream",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RadioButton(
+                        selected = upstream.id == selectedUpstreamId,
+                        onClick = { controller.selectUpstream(upstream.id) },
+                    )
+                }
+            }
+            Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        editingUpstream = null
+                        showUpstreamSheet = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add upstream")
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+
+    if (showDeploy) {
+        DeploySheet(controller = controller, onDismiss = { showDeploy = false })
+    }
+    if (showManualDeployment) {
+        ManualDeploymentSheet(
+            controller = controller,
+            onDismiss = { showManualDeployment = false },
+        )
+    }
+    if (showUpstreamSheet) {
+        UpstreamSheet(
+            controller = controller,
+            existing = editingUpstream,
+            onDismiss = { showUpstreamSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun SheetTitle(title: String, subtitle: String? = null) {
+    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    if (!subtitle.isNullOrBlank()) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Spacer(Modifier.height(18.dp))
+}
+
+@Composable
+private fun SheetField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    password: Boolean = false,
+    supportingText: String? = null,
+) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        modifier = modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        visualTransformation = if (password && !visible) {
+            PasswordVisualTransformation()
+        } else {
+            VisualTransformation.None
+        },
+        trailingIcon = if (password) {
+            {
+                IconButton(onClick = { visible = !visible }) {
+                    Icon(
+                        if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (visible) "Hide" else "Show",
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        supportingText = supportingText?.let { { Text(it) } },
+    )
+    Spacer(Modifier.height(12.dp))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DeploySheet(controller: AppController, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var token by remember { mutableStateOf("") }
+    var accounts by remember { mutableStateOf<List<CfAccount>>(emptyList()) }
+    var selectedAccount by remember { mutableStateOf<CfAccount?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        val saved = controller.savedCfToken()
+        if (saved.isNotBlank() && token.isBlank()) token = saved
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+        ) {
+            SheetTitle(
+                "Deploy worker",
+                "Creates the Styx worker on your Cloudflare account and selects it.",
+            )
+            SheetField(
+                value = token,
+                onValueChange = {
+                    token = it
+                    accounts = emptyList()
+                    selectedAccount = null
+                    error = ""
+                },
+                label = "Cloudflare API token",
+                password = true,
+                supportingText = "Needs Workers Scripts edit permission. Stored only on this device.",
+            )
+            if (error.isNotBlank()) {
+                Text(
+                    error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            if (accounts.isEmpty()) {
+                Button(
+                    onClick = {
+                        loading = true
+                        error = ""
+                        scope.launch {
+                            controller.fetchAccounts(token)
+                                .onSuccess { list ->
+                                    accounts = list
+                                    selectedAccount = list.firstOrNull()
+                                    if (list.isEmpty()) error = "No accounts found for this token."
+                                }
+                                .onFailure {
+                                    error = it.message ?: "Token check failed"
+                                }
+                            loading = false
+                        }
+                    },
+                    enabled = token.isNotBlank() && !loading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("Fetch accounts")
+                }
+            } else {
+                Text(
+                    "Account",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(6.dp))
+                accounts.forEach { account ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { selectedAccount = account }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = account == selectedAccount,
+                            onClick = { selectedAccount = account },
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(account.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                account.id,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = {
+                        val account = selectedAccount ?: return@Button
+                        controller.deploy(token, account)
+                        onDismiss()
+                    },
+                    enabled = selectedAccount != null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Icon(Icons.Filled.CloudUpload, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Deploy to this account")
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ManualDeploymentSheet(controller: AppController, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var host by remember { mutableStateOf("") }
+    var uuid by remember { mutableStateOf("") }
+    var path by remember { mutableStateOf("/") }
+    var error by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+        ) {
+            SheetTitle("Add deployment", "An existing Styx worker, added by hand.")
+            SheetField(name, { name = it }, "Name (optional)")
+            SheetField(
+                host,
+                { host = it },
+                "Worker host",
+                keyboardType = KeyboardType.Uri,
+                supportingText = "For example styx-ab12.myacct.workers.dev",
+            )
+            SheetField(uuid, { uuid = it }, "UUID")
+            SheetField(path, { path = it }, "WebSocket path", keyboardType = KeyboardType.Uri)
+            if (error.isNotBlank()) {
+                Text(
+                    error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            Button(
+                onClick = {
+                    val cleanHost = host.trim()
+                        .removePrefix("https://")
+                        .removePrefix("http://")
+                        .substringBefore('/')
+                    when {
+                        cleanHost.isBlank() -> error = "Worker host is required."
+                        uuid.isBlank() -> error = "UUID is required."
+                        else -> {
+                            val cleanPath = path.trim().ifBlank { "/" }
+                            controller.addDeployment(
+                                Deployment(
+                                    id = "",
+                                    name = name.trim().ifBlank { cleanHost },
+                                    host = cleanHost,
+                                    uuid = uuid.trim(),
+                                    path = if (cleanPath.startsWith("/")) cleanPath else "/$cleanPath",
+                                    createdAt = System.currentTimeMillis(),
+                                ),
+                            )
+                            onDismiss()
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text("Add and select")
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UpstreamSheet(
+    controller: AppController,
+    existing: Upstream?,
+    onDismiss: () -> Unit,
+) {
+    var type by remember { mutableStateOf(existing?.type ?: UpstreamType.SOCKS5) }
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    var host by remember { mutableStateOf(existing?.host ?: "") }
+    var port by remember { mutableStateOf(existing?.port?.toString() ?: "") }
+    var user by remember { mutableStateOf(existing?.user ?: "") }
+    var pass by remember { mutableStateOf(existing?.pass ?: "") }
+    var uuid by remember { mutableStateOf(existing?.uuid ?: "") }
+    var path by remember { mutableStateOf(existing?.path ?: "/") }
+    var sni by remember { mutableStateOf(existing?.sni ?: "") }
+    var tls by remember { mutableStateOf(existing?.tls ?: true) }
+    var link by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+
+    fun fillFrom(upstream: Upstream) {
+        type = upstream.type
+        name = upstream.name
+        host = upstream.host
+        port = upstream.port.toString()
+        user = upstream.user
+        pass = upstream.pass
+        uuid = upstream.uuid
+        path = upstream.path
+        sni = upstream.sni
+        tls = upstream.tls
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+        ) {
+            SheetTitle(
+                if (existing == null) "Add upstream" else "Edit upstream",
+                "Chained after the tunnel; stored only in the app.",
+            )
+
+            SheetField(
+                value = link,
+                onValueChange = { link = it },
+                label = "Import link (vless://, socks5://, http://)",
+                keyboardType = KeyboardType.Uri,
+            )
+            FilledTonalButton(
+                onClick = {
+                    val parsed = controller.parseUpstreamLink(link)
+                    if (parsed == null) {
+                        error = "Could not parse that link."
+                    } else {
+                        error = ""
+                        fillFrom(parsed)
+                    }
+                },
+                enabled = link.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("Import from link")
+            }
+            Spacer(Modifier.height(18.dp))
+
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                UpstreamType.entries.forEachIndexed { index, t ->
+                    SegmentedButton(
+                        selected = type == t,
+                        onClick = { type = t },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = UpstreamType.entries.size,
+                        ),
+                    ) {
+                        Text(t.name)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            SheetField(name, { name = it }, "Name (optional)")
+            SheetField(host, { host = it }, "Host", keyboardType = KeyboardType.Uri)
+            SheetField(port, { port = it.filter { c -> c.isDigit() } }, "Port", keyboardType = KeyboardType.Number)
+            if (type == UpstreamType.VLESS) {
+                SheetField(uuid, { uuid = it }, "UUID")
+                SheetField(path, { path = it }, "WebSocket path", keyboardType = KeyboardType.Uri)
+                SheetField(sni, { sni = it }, "SNI (optional)", keyboardType = KeyboardType.Uri)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("TLS", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = tls, onCheckedChange = { tls = it })
+                }
+                Spacer(Modifier.height(12.dp))
+            } else {
+                SheetField(user, { user = it }, "Username (optional)")
+                SheetField(pass, { pass = it }, "Password (optional)", password = true)
+            }
+
+            if (error.isNotBlank()) {
+                Text(
+                    error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            Button(
+                onClick = {
+                    val portInt = port.toIntOrNull()
+                    when {
+                        host.isBlank() -> error = "Host is required."
+                        portInt == null || portInt !in 1..65535 -> error = "Port must be 1–65535."
+                        type == UpstreamType.VLESS && uuid.isBlank() -> error = "UUID is required for VLESS."
+                        else -> {
+                            val upstream = Upstream(
+                                id = existing?.id ?: "",
+                                name = name.trim().ifBlank { host.trim() },
+                                type = type,
+                                host = host.trim(),
+                                port = portInt,
+                                user = user.trim(),
+                                pass = pass,
+                                uuid = uuid.trim(),
+                                path = path.trim().ifBlank { "/" },
+                                sni = sni.trim(),
+                                tls = tls,
+                            )
+                            if (existing == null) {
+                                controller.addUpstream(upstream)
+                            } else {
+                                controller.updateUpstream(upstream)
+                            }
+                            onDismiss()
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text(if (existing == null) "Add and select" else "Save")
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Logs
+// ---------------------------------------------------------------------------
+
+@Composable
+fun LogsScreen(controller: AppController) {
+    val logs by controller.logs.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var copied by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val listState = rememberLazyListState()
+    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+
+    val filtered = remember(logs, query) {
+        if (query.isBlank()) {
+            logs
+        } else {
+            logs.filter {
+                it.tag.contains(query, ignoreCase = true) ||
+                    it.text.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
+    LaunchedEffect(filtered.size, query) {
+        if (query.isBlank() && filtered.isNotEmpty()) {
+            listState.scrollToItem(filtered.lastIndex)
+        }
+    }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_800)
+            copied = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Search logs") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                        }
+                    }
+                } else {
+                    null
+                },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            IconButton(
+                onClick = {
+                    val text = logs.joinToString("\n") {
+                        "${timeFormat.format(Date(it.at))} [${it.tag}] ${it.text}"
+                    }
+                    clipboard.setText(AnnotatedString(text))
+                    copied = true
+                },
+                enabled = logs.isNotEmpty(),
+            ) {
+                Icon(
+                    if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                    contentDescription = "Copy all logs",
+                )
+            }
+            IconButton(
+                onClick = { controller.clearLogs() },
+                enabled = logs.isNotEmpty(),
+            ) {
+                Icon(Icons.Filled.Delete, contentDescription = "Clear logs")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (copied) {
+                "Copied ${logs.size} lines"
+            } else {
+                "${filtered.size} of ${logs.size} lines"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        ) {
+            if (filtered.isEmpty()) {
+                EmptyState(
+                    if (logs.isEmpty()) "No logs yet." else "No lines match the search.",
+                    Icons.Filled.Search,
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    items(filtered) { line ->
+                        Row(modifier = Modifier.padding(vertical = 2.dp)) {
+                            Text(
+                                text = timeFormat.format(Date(line.at)),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = line.tag,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = line.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(controller: AppController) {
+    val settings by controller.settings.collectAsState()
+    var regionDraft by remember(settings.psiphonRegion) {
+        mutableStateOf(settings.psiphonRegion)
+    }
+    var scanCountDraft by remember(settings.scanCount) {
+        mutableFloatStateOf(settings.scanCount.toFloat())
+    }
+    var concurrencyDraft by remember(settings.scanConcurrency) {
+        mutableFloatStateOf(settings.scanConcurrency.toFloat())
+    }
+    var cores by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    LaunchedEffect(Unit) { cores = controller.coresStatus() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        BusyBanner(controller)
+
+        SectionHeader("Appearance", modifier = Modifier.padding(top = 0.dp))
+        GroupCard {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("Theme", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(10.dp))
+                val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    modes.forEachIndexed { index, (value, label) ->
+                        SegmentedButton(
+                            selected = settings.themeMode == value,
+                            onClick = {
+                                controller.updateSettings { it.copy(themeMode = value) }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = modes.size,
+                            ),
+                        ) {
+                            Text(label)
+                        }
+                    }
+                }
+            }
+            InsetDivider(startIndent = 20)
+            SwitchRow(
+                title = "Dynamic color",
+                subtitle = "Colors from the system wallpaper",
+                checked = settings.dynamicColor,
+                onCheckedChange = { v -> controller.updateSettings { it.copy(dynamicColor = v) } },
+            )
+            InsetDivider(startIndent = 20)
+            SwitchRow(
+                title = "AMOLED black",
+                subtitle = "Pure black background in dark theme",
+                checked = settings.amoled,
+                onCheckedChange = { v -> controller.updateSettings { it.copy(amoled = v) } },
+            )
+        }
+
+        SectionHeader("Connection")
+        GroupCard {
+            SwitchRow(
+                title = "TLS fragment",
+                subtitle = "Split the TLS ClientHello for VLESS",
+                checked = settings.fragment,
+                infoText = "Sends the TLS ClientHello in fragments so the SNI is not " +
+                    "visible in a single packet. Applies to the VLESS methods; takes " +
+                    "effect on the next connect.",
+                onCheckedChange = { v -> controller.updateSettings { it.copy(fragment = v) } },
+            )
+            InsetDivider(startIndent = 20)
+            SwitchRow(
+                title = "MASQUE over HTTP/2",
+                subtitle = "Use HTTP/2 instead of HTTP/3 for MASQUE",
+                checked = settings.masqueHttp2,
+                infoText = "MASQUE normally runs over HTTP/3 (QUIC). If UDP is blocked " +
+                    "or throttled, HTTP/2 over TCP may pass instead. Applies to WARP " +
+                    "MASQUE on the next connect.",
+                onCheckedChange = { v -> controller.updateSettings { it.copy(masqueHttp2 = v) } },
+            )
+            InsetDivider(startIndent = 20)
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Psiphon region", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Exit region code, empty for automatic",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    InfoButton(
+                        "Two-letter Psiphon egress region, for example US or DE. " +
+                            "Leave empty to let Psiphon pick. Applies to the Psiphon " +
+                            "methods on the next connect.",
+                        "Psiphon region",
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = regionDraft,
+                        onValueChange = { regionDraft = it.uppercase().take(4) },
+                        label = { Text("Region") },
+                        placeholder = { Text("Auto") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            controller.updateSettings {
+                                it.copy(psiphonRegion = regionDraft.trim())
+                            }
+                            controller.showMessage("Psiphon region saved")
+                        },
+                        enabled = regionDraft.trim() != settings.psiphonRegion,
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text("Save")
+                    }
+                }
+            }
+            InsetDivider(startIndent = 20)
+            SwitchRow(
+                title = "Auto-connect",
+                subtitle = "Connect when the app starts",
+                checked = settings.autoConnect,
+                onCheckedChange = { v -> controller.updateSettings { it.copy(autoConnect = v) } },
+            )
+        }
+
+        SectionHeader("Scanner")
+        GroupCard(
+            infoText = "How many candidates each scan probes and how many probes run " +
+                "at once. More candidates find a better result but take longer; " +
+                "higher concurrency is faster but heavier on the network.",
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Candidates per scan",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        scanCountDraft.toInt().toString(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Slider(
+                    value = scanCountDraft,
+                    onValueChange = { scanCountDraft = it },
+                    onValueChangeFinished = {
+                        controller.updateSettings {
+                            it.copy(scanCount = scanCountDraft.toInt())
+                        }
+                    },
+                    valueRange = 10f..200f,
+                    steps = 18,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Concurrency",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        concurrencyDraft.toInt().toString(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Slider(
+                    value = concurrencyDraft,
+                    onValueChange = { concurrencyDraft = it },
+                    onValueChangeFinished = {
+                        controller.updateSettings {
+                            it.copy(scanConcurrency = concurrencyDraft.toInt())
+                        }
+                    },
+                    valueRange = 2f..64f,
+                    steps = 30,
+                )
+            }
+        }
+
+        SectionHeader("Cores")
+        GroupCard(
+            infoText = "Native engines bundled with the app. Xray carries VLESS, " +
+                "Aether carries WARP, and Psiphon chains on top of either. A missing " +
+                "core means that method cannot start.",
+        ) {
+            if (cores.isEmpty()) {
+                EmptyState("Core status unavailable.", Icons.Filled.Security)
+            } else {
+                cores.entries.toList().forEachIndexed { index, (name, present) ->
+                    if (index > 0) InsetDivider()
+                    RowItem(title = name, icon = Icons.Filled.Security) {
+                        Text(
+                            text = if (present) "Available" else "Missing",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (present) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                        )
+                    }
+                }
+            }
+            Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                OutlinedButton(
+                    onClick = { cores = controller.coresStatus() },
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Refresh")
+                }
+            }
+        }
+
+        SectionHeader("About")
+        GroupCard {
+            RowItem(
+                title = "Styx",
+                subtitle = "Version 0.1.0",
+                icon = Icons.Filled.VpnKey,
+            ) {
+                InfoButton(
+                    "Styx connects through your own Cloudflare Worker (VLESS), " +
+                        "Cloudflare WARP (WireGuard or MASQUE via the Aether core), " +
+                        "or Psiphon chained over either. Parameters are scanned " +
+                        "automatically on first connect, reused while they work, and " +
+                        "rescanned when a connection fails or you tap Slow?.",
+                    "About Styx",
+                )
+            }
+            InsetDivider()
+            RowItem(
+                title = "Methods",
+                subtitle = Method.entries.joinToString(", ") { it.title },
+                icon = Icons.Filled.Language,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+fun WorkerUsageCard(
+    deployment: Deployment,
+    usage: WorkerUsage?,
+    loading: Boolean,
+    onRefresh: () -> Unit,
+) {
+    GroupCard(
+        infoText = "Requests are counted per UTC day against the Cloudflare free " +
+            "limit of 100,000 per day. Reading usage needs the Account Analytics: " +
+            "Read permission on the same API token used for deployment.",
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Speed, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(deployment.name.ifBlank { deployment.host },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Text("Worker usage today (UTC)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = onRefresh, enabled = !loading) {
+                    if (loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh usage")
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            when {
+                usage == null -> Text(
+                    "No usage data yet. Tap refresh.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                usage.permissionMissing -> Text(
+                    "Usage is not readable with this token. Add the Account " +
+                        "Analytics: Read permission to the token, then refresh.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                usage.error.isNotBlank() -> Text(
+                    "Usage unavailable right now. Tap refresh to retry.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> {
+                    val barColor = when {
+                        usage.percent >= 95 -> MaterialTheme.colorScheme.error
+                        usage.percent >= 80 -> Color(0xFFF59E0B)
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("%,d".format(usage.requestsToday),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace)
+                        Spacer(Modifier.width(8.dp))
+                        Text("/ 100,000 requests  ·  ${usage.percent}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { usage.fraction },
+                        modifier = Modifier.fillMaxWidth().height(8.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = barColor,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val resetMs = msUntilUtcMidnight()
+                    val resetH = resetMs / 3_600_000
+                    val resetM = (resetMs % 3_600_000) / 60_000
+                    Text(
+                        buildString {
+                            append("Errors %,d".format(usage.errorsToday))
+                            if (usage.cpuP50Ms >= 0) {
+                                append("  ·  CPU p50 %.1f ms".format(usage.cpuP50Ms))
+                            }
+                            append("  ·  resets in ${resetH}h ${resetM}m")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    if (usage.last7Days.size == 7) {
+                        Spacer(Modifier.height(14.dp))
+                        val maxDay = (usage.last7Days.maxOrNull() ?: 1L).coerceAtLeast(1L)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(56.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            usage.last7Days.forEachIndexed { i, v ->
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth()
+                                            .height((6 + 38 * v / maxDay).toInt().dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(
+                                                if (i == 6) barColor
+                                                else MaterialTheme.colorScheme.surfaceVariant,
+                                            ),
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(if (i == 6) "today" else "-${6 - i}d",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
